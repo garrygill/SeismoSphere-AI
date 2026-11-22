@@ -293,9 +293,10 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
             readable.write_text("\n\n".join(f"[{c.locator}]\n{c.text}" for c in chunks), encoding="utf-8")
         else:
             with open(target, "rb") as handle:
-                if b"\x00" in handle.read(8192):
-                    target.unlink(missing_ok=True)
-                    return error("this looks like a binary file; attach text, Markdown, code, PDF or Word files", 415)
+                head = handle.read(8192)
+            if b"\x00" in head:                 # closed first: Windows cannot delete an open file
+                target.unlink(missing_ok=True)
+                return error("this looks like a binary file; attach text, Markdown, code, PDF or Word files", 415)
         return JSONResponse({"name": target.name, "path": readable.relative_to(harness.workspace).as_posix(), "size": size})
 
     # ---- runs --------------------------------------------------------------------

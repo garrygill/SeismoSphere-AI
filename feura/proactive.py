@@ -27,7 +27,8 @@ from . import artifacts, grants as grant_rules, helpers, jobs, schedules, shares
 from .db import new_id
 
 WATCHED_TYPES = {".txt", ".md", ".markdown", ".rst", ".text", ".docx", ".pdf"}
-SETTLE_SECONDS = 2.0      # a file must be unchanged this long before it counts (groups rapid edits)
+BINARY_TYPES = {".docx", ".pdf"}
+SETTLE_SECONDS = 2.0     # a file must be unchanged this long before it counts (groups rapid edits)
 MAX_FILES = 500
 STANDING_TOOLS = ["read_file", "list_dir", "search_text", "ask_user", "update_checklist"]
 SUMMARY_MARK = "@summary"
@@ -169,9 +170,13 @@ def _files(harness, folder: Path):
         if not path.is_file() or path.name.startswith((".", "~")) or path.suffix.lower() not in WATCHED_TYPES:
             continue
         try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            data = path.read_bytes()
         except OSError:
             continue
+        if path.suffix.lower() not in BINARY_TYPES:
+            # Saving the same text with Windows line endings is not a change.
+            data = data.replace(b"\r\n", b"\n")
+        digest = hashlib.sha256(data).hexdigest()
         count += 1
         yield path, path.resolve().relative_to(harness.device_workspace.resolve()).as_posix(), digest
 
