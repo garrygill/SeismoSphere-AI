@@ -390,7 +390,13 @@ def on_settled(harness, run, job_state) -> None:
         outcome = said[:300]
     else:
         outcome = f"no change: {said}"[:300]
-    store.update("events", event["id"], status="done" if changes else "ignored", outcome=outcome[:400], processed_at=now)
+    kept = store.query("SELECT text FROM notifications WHERE helper_id=? AND kind='conflict' AND created_at>=? ORDER BY id",
+                       (helper["id"], event["created_at"]))
+    status = "done" if changes else "ignored"
+    if kept:                                           # a newer manual edit was preserved: say so on the event
+        outcome = "; ".join(([outcome] if changes else []) + [row["text"] for row in kept])
+        status = "done" if changes else "conflict"
+    store.update("events", event["id"], status=status, outcome=outcome[:400], processed_at=now)
     if changes and helper["agreement"].get("notify") == "immediate":
         harness.notify(helper["parent_id"], "helper", f"{helper['name']}: {outcome}"[:300], helper_id=helper["id"])
 

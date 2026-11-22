@@ -305,6 +305,9 @@ def extra_routes(harness: Harness, api, body, error, token: str, hosts: set[str]
             return error("this permission was revoked; give a new one to continue", 409)
         else:
             grant_rules.set_status(store, grant["id"], "paused" if what == "pause" else "active")
+            if what == "resume":                          # the work this pause stopped goes on
+                for job in store.query("SELECT id FROM jobs WHERE grant_id=? AND state='paused'", (grant["id"],)):
+                    harness.resume_job(job["id"])
         return JSONResponse({"permission": permission_view(store, grant_rules.get(store, grant["id"]))})
 
     async def list_permissions(request: Request) -> Response:
@@ -457,6 +460,8 @@ def extra_routes(harness: Harness, api, body, error, token: str, hosts: set[str]
             store.update("helpers", helper["id"], **fields)
             if "instruction" in fields and helper["mode"] == "standing":
                 proactive.update_agreement(harness, helper["id"], {"goal": fields["instruction"]})
+        if data.get("status") in ("active", "paused") and helper["status"] == "ended":
+            return error("this Helper was ended; create a new one", 409)
         if data.get("status") in ("active", "paused", "ended"):
             if helper["mode"] == "standing" and data["status"] == "active" and helper["status"] == "draft":
                 return error("use Activate Helper to turn this Helper on", 409)
@@ -677,7 +682,11 @@ def extra_routes(harness: Harness, api, body, error, token: str, hosts: set[str]
         for conv in store.list_conversations():
             job = jobs.latest(store, conv["id"])
             state = job["state"] if job else "completed"
-            if wanted in groups and state not in groups[wanted]:
+            # A Helper of this task that is waiting for the user makes the task one that needs them.
+            helper_waits = store.one("SELECT COUNT(*) AS n FROM jobs j JOIN conversations c ON c.id=j.conversation_id "
+                                     "WHERE c.parent_id=? AND c.kind='helper' AND j.state IN ('waiting_input','waiting_approval')",
+                                     (conv["id"],))["n"]
+            if wanted in groups and state not in groups[wanted] and not (wanted == "waiting" and helper_waits):
                 continue
             if query and query not in conv["title"].lower() and not store.one(
                     "SELECT 1 AS x FROM messages WHERE conversation_id=? AND role IN ('user','assistant') AND kind='' "
@@ -689,6 +698,9 @@ def extra_routes(harness: Harness, api, body, error, token: str, hosts: set[str]
                 pending = harness.approvals.pending_for(conv["id"])
                 waiting = ("Needs your answer: " if state == "waiting_input" else "Needs your approval: ") + (
                     pending[0].get("reason", "") if pending else "")
+            if helper_waits and not waiting:
+                waiting = "A Helper needs your answer"
+                state = "waiting_input" if state == "completed" else state
             items.append({"id": conv["id"], "title": conv["title"], "state": state, "updated_at": conv["updated_at"],
                           "result": last_result(store, conv["id"]), "waiting": waiting,
                           "helpers": store.one("SELECT COUNT(*) AS n FROM helpers WHERE parent_id=? AND status IN ('active','paused')",

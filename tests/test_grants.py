@@ -256,7 +256,8 @@ def test_pausing_a_permission_holds_the_job_until_it_is_resumed(make_harness):
             assert "f3.txt" in left and not pending(h, cid)
 
             assert (await c.post(f"/api/grants/{gid}/resume", json={}, headers=H)).json()["permission"]["in_force"] is True
-            assert (await c.post(f"/api/jobs/{job_id}/resume", json={}, headers=H)).json()["ok"] is True
+            # Resuming the permission also resumes the work it had paused: no second button to press.
+            assert jobs.get(h.store, job_id)["state"] in ("queued", "running", "completed")
             assert jobs.get(h.store, job_id)["grant_id"] == gid                    # a paused permission stays attached
             await settle(h, cid)
         assert jobs.get(h.store, job_id)["state"] == "completed"

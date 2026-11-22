@@ -929,7 +929,7 @@ async function openHelper(id) {
       const row = el("li");
       const text = el("span", "row-title", event.name || "A file");
       const words = { new: "Waiting", running: "Working on it", done: "Updated the checklist", ignored: "Nothing to do", superseded: "Replaced by a newer version",
-        cancelled: "Not handled", failed: "Failed", own_write: "Feura's own change, ignored" }[event.status] || event.status;
+        cancelled: "Not handled", failed: "Failed", own_write: "Feura's own change, ignored", conflict: "Your edit was kept" }[event.status] || event.status;
       text.append(el("small", "", `${words}${event.outcome ? ": " + event.outcome : ""} · ${when(event.created_at)}`));
       row.append(text);
       seen.append(row);

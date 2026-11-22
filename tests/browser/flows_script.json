@@ -1,6 +1,28 @@
 {
  "rules": [
   {
+   "when": "plan the offsite",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "ask_user",
+       "arguments": {
+        "question": "Which city is the offsite in?",
+        "options": [
+         "Toronto",
+         "Montreal"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "text": "Planned for the city you named."
+    }
+   ]
+  },
+  {
    "when": "standup notes",
    "steps": [
     {

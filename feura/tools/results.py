@@ -171,6 +171,15 @@ def artifacts_update(ctx, args) -> ToolResult:
         lines.append("Updated: " + "; ".join(f"{i['text']} ({i['id']})" for i in updated))
     if unchanged:
         lines.append(f"Already up to date: {len(unchanged)} item(s).")
+    if conflicts and ctx.harness is not None:
+        # The user's newer edit wins, and they are told that something wanted to change it.
+        for conflict in conflicts:
+            wanted = ", ".join(f"{key} to “{value}”" for key, value in conflict["suggested"].items())
+            ctx.harness.notify(artifact["conversation_id"], "conflict",
+                               f"Your edit was kept: “{by_id[conflict['item']]['text']}”. "
+                               f"{'A Helper' if ctx.helper_id else 'Feura'} wanted to change {wanted}"
+                               f"{' from ' + args.source if args.source else ''}, but you changed this item more recently.",
+                               helper_id=ctx.helper_id)
     if conflicts:
         lines.append("NOT changed because the user edited them more recently: "
                      + "; ".join(f"{c['item']} (kept {c['current']}, you suggested {c['suggested']})" for c in conflicts)

@@ -197,7 +197,13 @@ async def scheduler_tick(harness) -> None:
                     note, context = (proactive.summary_note(harness, helper) if helper else ""), False
                 out = run(harness, schedule["helper_id"], trigger="schedule", note=note, context=context)
                 if out is None:
-                    store.update("schedules", schedule["id"], last_outcome="not run: the Helper is paused, busy or turned off")
+                    helper = store.get("helpers", schedule["helper_id"])
+                    if helper and helper["status"] == "active" and store.get_meta("helpers_paused") != "1":
+                        # It is only busy: try again shortly rather than dropping this occurrence.
+                        store.update("schedules", schedule["id"], next_run_at=time.time() + 300,
+                                     last_outcome="delayed: the Helper was busy")
+                    else:
+                        store.update("schedules", schedule["id"], last_outcome="not run: the Helper is paused or turned off")
             else:
                 harness.submit(schedule["conversation_id"], schedule["instruction"], trigger="schedule")
         except Exception as exc:  # noqa: BLE001 - a busy task or a missing provider is recorded, not fatal

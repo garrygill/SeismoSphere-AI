@@ -293,6 +293,52 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   helper = (await get(page, `/api/helpers/${helperId}`)).helper;
   log(helper.status === 'ended' && helper.permission.in_force === false, 'turning the Helper off ends its permission on the server');
 
+  // ---- one focused question, answered, same request continues; then a reload while it waits
+  await page.click('#homeLink');
+  await send(page, 'Plan the offsite');
+  await page.waitForSelector('.hold h3');
+  log((await page.textContent('.hold')).includes('Which city is the offsite in?') && await page.locator('.hold .option').count() === 2,
+    'when one fact is missing Feura asks one question, with the choices as buttons');
+  await page.screenshot({ path: `${shots}/question.png`, fullPage: true });
+  await page.reload();
+  await page.waitForSelector('.hold h3');
+  const askTask = (await get(page, '/api/conversations')).conversations[0];
+  log(askTask.state === 'waiting_input' && (await page.textContent('.status')).includes('Waiting for your answer'),
+    'after a reload the task is still waiting for the answer, and says so');
+  await page.click('.hold .option >> text=Montreal');
+  await page.waitForSelector('.block >> text=Planned for the city you named.');
+  await settled(page);
+  detail = await get(page, `/api/conversations/${askTask.id}`);
+  log(detail.jobs.length === 1 && detail.job.state === 'completed' && await page.locator('.hold').count() === 0,
+    'the answer resumed the same request (one job) and the question is gone');
+
+  // ---- where a task runs: cloud work needs an explicit yes
+  await page.click('#taskMeta >> text=Runs on this device only');
+  await page.check('#taskMeta input[value=fallback]');
+  await page.waitForSelector('#taskMeta .consent:not([hidden])');
+  await page.click('#taskMeta .sheet button[type=submit]');
+  await page.waitForSelector('#taskMeta .problem-note');
+  log((await page.textContent('#taskMeta .problem-note')).includes('explicit permission'), 'choosing cloud continuation without ticking the permission is refused');
+  log((await page.textContent('#taskMeta .consent')).includes('No cloud worker is connected'), 'the form says what cloud work needs and that no cloud worker is connected');
+  await page.check('#taskMeta .consent input[type=checkbox]');
+  await page.click('#taskMeta .sheet button[type=submit]');
+  await page.waitForSelector('#taskMeta >> text=Prefers this device, continues in the cloud');
+  detail = await get(page, `/api/conversations/${askTask.id}`);
+  log(detail.execution.mode === 'fallback' && detail.execution.cloud_consent === true, 'the choice and the consent are stored with the task');
+
+  // ---- connecting email fails honestly when the server cannot be reached
+  await page.click('#navSettings');
+  await page.waitForSelector('#settingsMore .settings-section');
+  await page.click('text=Connect an email account');
+  await page.fill('.sheet input[placeholder="you@example.com"]', 'sam@example.com');
+  await page.fill('.sheet input[placeholder="smtp.example.com"]', '127.0.0.1');
+  await page.fill('.sheet input.tiny', '9');
+  await page.fill('.sheet input[type=password]', 'not-a-real-password');
+  await page.click('.sheet button[type=submit]');
+  await page.waitForSelector('.sheet .problem-note', { timeout: 30000 });
+  log((await page.textContent('.sheet .problem-note')).includes('Nothing was saved') && (await get(page, '/api/integrations')).accounts.length === 0,
+    'an email account that cannot sign in is not saved, and the form says why');
+
   // ---- History: search and filters
   await page.click('#navHistory');
   await page.waitForSelector('#historyList li');

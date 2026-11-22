@@ -243,7 +243,10 @@ def test_a_revised_file_updates_the_matching_item_and_a_manual_edit_wins(make_ha
                         if e["type"] == "tool_result" and e["tool"] == "update_checklist"][0]["data"]["conflicts"]
             assert conflict == [{"item": "i1", "current": {"due": "Monday"}, "suggested": {"due": "Wednesday"}}]
             assert w.helper()["last_result"].startswith("The notes now say Wednesday, but you set Monday.")   # surfaced, not hidden
-            assert w.events()[3]["status"] == "ignored" and w.count("operations") == 2
+            assert w.events()[3]["status"] == "conflict" and w.count("operations") == 2
+            assert "Your edit was kept" in w.events()[3]["outcome"] and "Wednesday" in w.events()[3]["outcome"]
+            told = w.h.store.query("SELECT text FROM notifications WHERE kind='conflict'")
+            assert len(told) == 1 and "you changed this item more recently" in told[0]["text"]      # the user is told
 
             # Undo takes back the Helper's own update, restoring what was there before it.
             update_op = w.h.store.one("SELECT id FROM operations WHERE summary LIKE 'updated%'")["id"]

@@ -33,17 +33,67 @@ no build step. One process, one user, bound to loopback.
 | Native / share targets | Missing | Web only. No iOS/Android app, no browser extension |
 | Mocked features | None in the product | The scripted provider is a test double and says so in the UI |
 
-## What is being added
+## What was added
 
-1. Durable jobs: states, worker ownership with leases, resume from stored history,
-   persisted decisions (approvals, questions), operation records with receipts.
-2. Task-scoped autonomy grants, enforced before every side effect.
-3. Results as versioned artifacts (checklist, document), edit proposals with a word diff.
-4. Email integration (SMTP adapter, preview, receipt, Draft vs Sent).
-5. Helpers, schedules and a server-side scheduler.
-6. A cloud worker role with handoff and "waiting for your PC" states.
-7. Give to Feura: capture of files, links, selected text and email, idempotent submit.
-8. Proactive Mode: standing Helper agreements driven by workspace-folder events.
-9. Screens for all of the above in the approved design.
+| Area | What exists now | Level |
+|---|---|---|
+| Durable jobs | A request is a job with states (queued, running, waiting for input, waiting for approval, waiting for your PC, paused, completed, failed, cancelled). One worker owns it through a 20 second lease; history is the checkpoint; a restart or another worker continues the same job without repeating finished steps | Tested path |
+| Decisions | Approvals, questions (`ask_user`) and "did this go through?" are stored. They survive a restart; the answer resumes the same job. An approval names the fingerprint of what was on screen | Tested path + UI |
+| Task permission | "Run autonomously" opens a sheet with the exact task, allowed actions, files/accounts, where it runs, limits and a stopping condition. "Allow and start" creates a grant for that one job. Coverage is checked before every side effect, including retries and Helpers; out-of-scope steps pause and ask; Pause, Stop, Revoke | Tested path + UI |
+| Operations | External actions get a stable id and a receipt. After an interruption a started action is reconciled or put to the user (it went through / do it again / leave it); never replayed blindly | Tested path |
+| Results | Checklists and documents are versioned artifacts. Checklists are editable (tick, edit, add, remove). A revised document is a suggestion shown as Original / Suggested with changed words marked; Apply edit, Keep original, Undo last change, Copy, Download. Tables render | Tested path + UI |
+| Email | SMTP adapter with setup form, sign-in test, preview card (from, to, subject, body, attachments), receipt, "Draft" vs "Sent". Shown as "Not connected" until configured | Tested path against a local SMTP stub. **No real mail server was used** |
+| Helpers | A Helper belongs to a task, has its own restricted tools, a line in the task, a detail page, pause / resume / end. Feura can propose one (`create_helper`, asks first) | Tested path + UI |
+| Schedules | Editable sentence, time zone, missed-run policy, next actual run shown before saving; pause, resume, delete. The scheduler runs in the worker loop, not the browser. Daylight saving handled by converting each occurrence from local time | Tested path + UI |
+| Worker roles | `feura serve` is the PC worker. `feura worker --cloud` is a second process on the same data folder that sees only files copied for a task. Three choices per task: this device only, cloud only, prefer this device and continue in the cloud (needs explicit consent) | Tested path (two real processes). **Not deployed: no hosted cloud service exists** |
+| Give to Feura | A file, link, selected text or email becomes a shared item with a chip; the chip previews exactly what was received; one task per item however often Send is pressed; Cancel discards. Web Share Target manifest and `/share` handler | Tested path + UI on desktop web. **Share target not tested on a real device; no native iOS/Android target exists** |
+| Proactive Mode | A Helper with a standing agreement watches a folder in the Feura workspace. Starts off; "Activate Helper" is the only thing that creates its permission; Try on one item; deduplicated events; grouped rapid edits; undo; "Why did Feura do this?"; Pause all Helpers | Tested path + UI |
+| History | Real tasks with state and last result; search; filters for running, waiting, completed | UI + tested path |
+| Settings | Connected tools and accounts, devices, cloud execution, active permissions, Helpers and schedules, notifications, appearance | UI |
 
-Progress and verification are recorded at the end of this file.
+## What is not there
+
+- **No deployed cloud worker.** Cloud execution is a worker role you start yourself against the same data
+  folder. A hosted service would need a shared database or sync, user accounts and file upload; none of that
+  is built. With only this PC running, tasks set to "cloud only" wait and say so.
+- **The web UI is served by the PC process.** While the PC is off the browser cannot show a task that a cloud
+  worker is continuing; you see the result, with "Continued in the cloud after your device disconnected.",
+  when the PC is back.
+- **No native apps.** There is no iOS or Android project, so there is no iPhone share-sheet entry point; that
+  needs an iOS app target with a Share Extension. There is no browser extension either. The Web Share Target
+  only works where a browser supports it for an installed web app (Chrome on Android), over a secure origin
+  that the phone can reach; a loopback app on a PC is not that.
+- **Notifications are in the app only** (Settings › Notifications). No email, push or phone notifications.
+- **Single user.** One person, one session key. "Bound to the right account" for a share received before
+  sign-in means bound to the browser that shared it, by cookie.
+- **Images** can be shared and previewed, but no model path for reading images was verified.
+- **Spending limits** do not apply: nothing here can pay for anything. Limits are time, action counts and rate.
+- Still true from before: no real local model and no Windows run were possible in the build environment.
+
+## Verification
+
+Run on Linux, Python 3.13, with the scripted model. Numbers are from the last run before the commit that
+contains this file.
+
+- `python -m pytest`: see the count in the README. Includes `tests/test_handoff_processes.py`, which starts the
+  server and a cloud worker as real processes, kills the server mid-task and checks that the cloud worker
+  continues the same job once, that a device-only task waits and says why, and that a step needing the PC is
+  parked and finished by the PC exactly once.
+- `tests/browser/ui_test.js`: 77 checks (send-to-result sequence, checklist, retry, approvals; desktop, phone,
+  reduced motion).
+- `tests/browser/flows_test.js`: 64 checks (compare and apply an edit, undo, reopen from History; Helper,
+  schedule preview, pause; permission sheet, out-of-scope pause, revoke; a question answered after a reload; where a task runs with consent; a failed email connection; Give to Feura by file, share target
+  and pasted link, preview, cancel; Proactive Mode activate, matching file, unrelated file, duplicate, pause
+  all, undo, turn off; phone, keyboard only, reduced motion).
+
+Acceptance scenarios from the brief:
+
+| # | Scenario | Result |
+|---|---|---|
+| 1 | Attach notes, get a checklist, tick, refresh, continue | Pass (browser) |
+| 2 | Ask for an edit, compare, apply, follow up in the same task | Pass (browser) |
+| 3 | Follow-up Helper, schedule, preview next run, pause; paused schedule does not run | Pass (browser for the screens; unit test for "does not run") |
+| 4 | One autonomous task: permitted steps run, out-of-scope pauses, revocation stops new actions | Pass (browser; unit tests for revocation mid-run) |
+| 5 | Cloud-eligible run, PC disconnects, cloud resumes the same job once; PC reconnects, nothing duplicated | Pass with two real processes. Not shown in the browser while the PC is off (see above) |
+| 6 | Same with a local-only step and with fallback disabled: progress kept, waiting explained | Pass with two real processes |
+| 7 | Phone, keyboard only, reduced motion; failure, retry, cancel, expired permission, worker restart | Pass (browser for the first five; unit tests for expiry and restart) |

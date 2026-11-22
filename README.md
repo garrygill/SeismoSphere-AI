@@ -112,9 +112,38 @@ The interface is one quiet column: a writing line, your request, the reply.
   meeting notes…", "Running pytest…") with a **Stop** control. Replies are shown whole
   when they are ready rather than typed out. A reply that arrives at once skips the
   status line.
-- **Checklists**: when a reply contains a to-do list, the items are checkboxes with a
-  running count. Ticking one is saved into the conversation, so it survives a restart
-  and the assistant sees the current state on your next request.
+- **Checklists**: a to-do list in a reply is saved as a checklist you can tick, edit, add
+  to, copy and download. It survives a restart and the assistant sees its current state
+  on your next request. A revised list keeps your ticks; the earlier version stays
+  visible, read-only, where it was.
+- **Documents and edits**: longer writing is saved as a document. When you ask for a
+  change, the suggestion appears as *Original* next to *Suggested* with the changed
+  words marked. **Apply edit**, **Keep original**, or ask for something else on the line
+  below. *Undo last change* brings the previous version back; no version is deleted.
+- **Questions**: when one missing fact matters, Feura asks one question and continues
+  the same request with your answer, also after a restart.
+- **Run autonomously** (under the writing line) opens a short sheet: the exact task, what
+  it may do (files, commands, web, email recipients), where it runs, limits and when it
+  stops. **Allow and start** gives that one task permission. Anything outside it pauses
+  that step and asks. The task shows the permission with **Pause** and **Revoke**.
+- **Helpers**: *Add a Helper* on a task creates a small named assistant for one job
+  (shown as a black puff with two eyes). A Helper can read the task and ask you
+  questions; it cannot change files, run commands or send anything. Open it to change
+  its job, schedule it, pause or end it.
+- **Schedule**: an editable sentence ("Every Friday at 4:00 PM, remind me about
+  unfinished checklist items") with a time zone and the next actual run shown before
+  you save. Schedules run in the background worker, with the browser closed. If feura
+  is not running at the time, the run happens once when it is back, or is skipped,
+  as you chose.
+- **Give to Feura**: drop or attach an email file (`.eml`), paste a link, or paste a
+  long piece of selected text. It becomes a chip in the sentence; select the chip to
+  see exactly what Feura received. Sharing something is context only; it never permits
+  sending, publishing or contacting anyone.
+- **A Helper that watches a folder** (on a checklist: *Keep up to date from a folder*):
+  "When I add meeting notes to *Meeting notes*, update *My checklist* with new action
+  items." It starts switched off. You review the agreement and press **Activate
+  Helper**. Each change records which file and passage it came from, can be undone, and
+  *Pause all Helpers* is in Settings.
 - **Follow up** on the line beneath the result; it continues the same conversation.
 - **Steps**: under a reply, "3 steps" opens the list of tool calls with their real
   status, arguments, permission decision and output. Steps that did not succeed are
@@ -126,9 +155,12 @@ The interface is one quiet column: a writing line, your request, the reply.
   button; retrying does not duplicate the request.
 - **Undo file changes**: every file the assistant writes, edits, moves or deletes is
   checkpointed first. A request that changed files gets an undo control.
-- **History** (top right) lists earlier conversations; the home screen offers the most
+- **History** (top right) lists your tasks with their state and last result, with search
+  and filters for running, waiting and completed. The home screen offers the most
   recent ones under *Pick up where you left off*.
-- **Settings** (gear icon) shows the model, sandbox and workspace, and leads to:
+- **Settings** (gear icon) shows connected accounts, devices, cloud execution, active
+  permissions, Helpers and schedules, notifications, appearance, the model, sandbox and
+  workspace, and leads to:
   - **Documents**: import a folder, a repository or single files (PDF, Word `.docx`,
     text, Markdown, source code). *Re-index* picks up changed and deleted files;
     *Remove* deletes the index entries (your original files are never touched).
@@ -142,6 +174,38 @@ and is switched off entirely when your system asks for reduced motion.
 
 Data folder: `%LOCALAPPDATA%\feura` (config, database, logs, checkpoints, uploads).
 Default workspace: `%LOCALAPPDATA%\feura\workspace`.
+
+### Email
+
+Settings › *Connect an email account* takes your mail server (SMTP) address, port, user
+name and an app password. feura signs in once to check them; the password is stored in
+`secrets.env` in the data folder and is never given to the model. Until an account is
+connected Feura only writes drafts, labelled **Draft**. With an account, every message
+is shown to you first (from, to, subject, body, attachments) unless that task was given
+permission to send to those recipients. "Sent" appears only with the mail server's
+confirmation. No mail server was available in the build environment: the adapter is
+tested against a local stand-in only.
+
+### Closing the browser, restarts and the cloud worker
+
+A request is stored before any work starts, and every step is saved as it finishes.
+Closing the browser changes nothing. If feura itself stops mid-request, the request
+continues from the last saved step when it starts again; a step that had begun and may
+have had an effect (a command, an email) is not repeated without asking you.
+
+Each task runs in one of three ways (the link under the task): *this device only*,
+*cloud only*, or *prefer this device, continue in the cloud*. The cloud options need
+your explicit permission to copy that task's files and conversation.
+
+**There is no hosted cloud service.** A "cloud worker" is a second feura process that
+you start yourself on the same data folder:
+
+    python -m feura worker --cloud
+
+It sees only the files copied for a task, never your workspace or terminal. If a step
+needs something on the PC, it saves progress and the task shows, for example, "Waiting
+for your PC to access Budget.xlsx". While the PC is off there is also no web page to
+look at, because the PC serves it; you see what happened when it is back.
 
 ## Permissions
 
@@ -290,8 +354,8 @@ Font License 1.1), are bundled in `feura/web/fonts`, so nothing is fetched from 
 
 Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on a GPU.
 
-- `python -m pytest`: **153 tests pass**, also in a clean virtual environment with the
-  current PyPI releases. They drive the real harness with a scripted provider and cover:
+- `python -m pytest`: **229 tests pass**. They drive the real harness with a scripted
+  provider and cover:
   approval enforcement (denied actions do not run, nothing runs while pending, guessed
   approval ids fail, self-approval attempts via arguments or text fail), workspace
   boundaries (traversal, absolute paths, symlinks, the data folder), command
@@ -299,7 +363,18 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
   tree killed), timeouts, tool failures and recovery, step and loop limits, provider
   errors, compaction, redaction, persistence across restart, undo, document import with
   page/line citations plus update and delete, web fetch policy and SSRF blocking, the
-  HTTP session guard, and provider adapters against canned responses.
+  HTTP session guard, and provider adapters against canned responses. For the task
+  engine: job states, resuming after a worker is lost, stored approvals and questions,
+  task permission (covered, out of scope, revoked, expired, not shared between tasks),
+  operations and receipts with "outcome unknown" handling, Helpers and their restricted
+  tools, schedules across daylight-saving changes, missed runs and double-claim
+  protection, capture of files, links, text and email with idempotent submission, and
+  Proactive Mode (matching, unrelated, duplicate and revised files, conflicts with your
+  own edits, questions, revoked or expired permission with queued work, restart, undo).
+- `tests/test_handoff_processes.py` starts the server and a cloud worker as real
+  processes, kills the server mid-task and checks: the cloud worker continues the same
+  job exactly once; a device-only task waits and says why; a step that needs the PC is
+  parked and later finished by the PC once.
 - Browser test (`tests/browser/ui_test.js`, Chromium): 77 checks against the real server
   at desktop width, phone width and with reduced motion. It measures the send-to-result
   sequence (every word and the file chip start where they sat in the composer and land
@@ -308,6 +383,12 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
   held back by the animation), a slow reply, a failed run and a failed submission with
   Retry, duplicate-submit protection, checklist ticking and persistence, follow-ups,
   approvals, Stop, undo and screen-reader announcements.
+- Second browser test (`tests/browser/flows_test.js`): 64 checks for comparing and
+  applying an edit, Helpers and schedules, a task with permission (out-of-scope pause,
+  revoke), Give to Feura (email file, share target, pasted link, preview, cancel),
+  Proactive Mode (activate, matching and unrelated files, duplicates, pause all, undo,
+  turn off), History and Settings, at phone width, by keyboard only and with reduced
+  motion. `docs/STATUS.md` maps these to what is a screen, a tested path, or not built.
 - The Claude adapter was exercised against the real `anthropic` SDK with a mocked
   transport (request shape and stream parsing), not against the live API.
 
@@ -323,6 +404,10 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
 - The Docker sandbox was checked only by inspecting the generated `docker run` command.
 - Live web search against DuckDuckGo (parser tested on a hand-written fixture).
 - Real cloud APIs.
+- **A real mail server.** Sending is tested against a local SMTP stand-in.
+- **A deployed cloud worker.** The cloud role was run as a second local process only.
+- **Sharing from a phone.** The share-target handler is tested over HTTP; it was not
+  tried on a device, and there is no native iOS or Android app.
 
 ## Limitations
 
@@ -336,6 +421,9 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
 - Prompt injection from web pages or files can still mislead the model within what it
   is allowed to do without asking (reading workspace files, editing them, web search).
 - One workspace per running instance; single user; binds to loopback only.
+- No hosted service: cloud execution is a second process you run, notifications appear
+  only inside the app, and there are no native share-sheet integrations.
+- A Helper that watches a folder notices files only while the PC process is running.
 - Hard links and some Windows path edge cases are not specially detected.
 - Token counts are estimates until the model reports real numbers.
 

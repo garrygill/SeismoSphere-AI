@@ -342,8 +342,9 @@ def test_ending_a_helper_revokes_its_permission_and_stops_its_schedules(make_har
             assert (await c.post(f"/api/helpers/{hid}/run", json={}, headers=H)).status_code == 409
             assert (await c.get("/api/helpers")).json()["helpers"] == []         # an ended Helper is gone from the lists
             assert (await c.get(f"/api/conversations/{cid}")).json()["helpers"] == []
-            back = (await c.patch(f"/api/helpers/{hid}", json={"status": "active"}, headers=H)).json()["helper"]
-            assert grants.get(h.store, grant_id)["status"] == "revoked"          # turning it back on does not revive the permission
-            assert back["permission"]["in_force"] is False
+            back = await c.patch(f"/api/helpers/{hid}", json={"status": "active"}, headers=H)
+            assert back.status_code == 409                                        # an ended Helper stays ended
+            assert grants.get(h.store, grant_id)["status"] == "revoked"
+            assert h.store.get("helpers", hid)["status"] == "ended"
 
     run(scenario())
