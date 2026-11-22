@@ -1,4 +1,4 @@
-"""Configuration: one TOML file in the Feura home directory plus defaults.
+"""Configuration: one TOML file in the feura home directory plus defaults.
 
 Secrets are never stored in the config file. A provider names the
 *environment variable* that holds its key (``api_key_env``); keys can also be
@@ -27,7 +27,7 @@ def default_home() -> Path:
         return Path(env).expanduser()
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "Feura"
+        return Path(base) / "feura"
     return Path.home() / ".feura"
 
 
@@ -129,7 +129,7 @@ class WebConfig(_Model):
     max_redirects: int = 5
     # Only for tests / trusted intranets: allow loopback and private addresses.
     allow_private_hosts: bool = False
-    user_agent: str = "Mozilla/5.0 (compatible; FeuraLocalAssistant/0.1)"
+    user_agent: str = "Mozilla/5.0 (compatible; feura/0.1)"
 
 
 class KnowledgeConfig(_Model):
@@ -177,7 +177,7 @@ class Config(_Model):
 
 DEFAULT_MODEL = "qwen3.5:9b"
 
-DEFAULT_CONFIG_TOML = f'''# Feura configuration. Restart the app after editing.
+DEFAULT_CONFIG_TOML = f'''# feura configuration. Restart the app after editing.
 # API keys are NEVER written here: put them in environment variables, or in
 # the file "secrets.env" in this folder as lines like  OPENAI_API_KEY=...
 
@@ -190,7 +190,7 @@ open_browser = true
 
 [workspace]
 # The one folder the assistant may read and edit without asking.
-# Empty = "workspace" folder inside the Feura home directory.
+# Empty = "workspace" folder inside the feura home directory.
 path = ""
 
 # ---- Local model (default, no API key, no cost) ------------------------------

@@ -39,7 +39,7 @@ def cmd_serve(args) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=[logging.FileHandler(home / "feura.log", encoding="utf-8")])
     if config.server.host not in ("127.0.0.1", "localhost", "::1") and not args.allow_remote:
-        print("Refusing to listen on a non-loopback address: Feura has no multi-user security.\n"
+        print("Refusing to listen on a non-loopback address: feura has no multi-user security.\n"
               "Use --allow-remote only on a network you fully trust.", file=sys.stderr)
         return 2
     harness = Harness(config, home)
@@ -49,7 +49,7 @@ def cmd_serve(args) -> int:
     app = create_app(harness, token=token)
     url = f"http://127.0.0.1:{config.server.port}/?k={token}"
     usable, reason = config.provider_state(harness.active_provider)
-    print(f"Feura {__version__}")
+    print(f"feura {__version__}")
     print(f"  data folder : {home}")
     print(f"  workspace   : {harness.workspace}")
     print(f"  model       : {harness.active_provider} / {config.providers[harness.active_provider].model}"
@@ -83,7 +83,7 @@ async def _doctor(args) -> int:
             failures += 1
         print(f"{mark} {label}" + (f": {detail}" if detail else ""))
 
-    print(f"Feura {__version__} doctor\n")
+    print(f"feura {__version__} doctor\n")
     line(sys.version_info >= (3, 11), "Python", sys.version.split()[0] + " (3.11 or newer required)")
     line(True, "Data folder", str(home))
     try:
@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (("serve", "start the local web app"), ("doctor", "check the installation")):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("--home", help="data folder (default: %%LOCALAPPDATA%%\\Feura or ~/.feura)")
+        p.add_argument("--home", help="data folder (default: %%LOCALAPPDATA%%\\feura or ~/.feura)")
         p.add_argument("--workspace", help="folder the assistant may work in")
         p.add_argument("--provider", help="provider name from config.toml to use")
         if name == "serve":

@@ -1,4 +1,4 @@
-# Feura
+# feura
 
 A local AI assistant with an agent harness: it chats, plans, reads and edits files, runs
 sandboxed terminal commands, searches the web and answers from documents you import,
@@ -40,7 +40,7 @@ model; no paid API is required.
    .\run.bat
    ```
 
-   Feura prints a link such as `http://127.0.0.1:8765/?k=…` and opens it in your
+   feura prints a link such as `http://127.0.0.1:8765/?k=…` and opens it in your
    browser. The `k=` part is this session's key; the page does not work without it.
 
 To work on a specific project: `.\run.bat --workspace C:\Users\you\projects\myrepo`.
@@ -58,7 +58,7 @@ ollama pull nomic-embed-text
 
 Recommended Ollama settings for a 12 GB card (set as Windows user environment
 variables, then restart Ollama): `OLLAMA_FLASH_ATTENTION=1` and
-`OLLAMA_KV_CACHE_TYPE=q8_0` (halves context memory). Feura sends the context size
+`OLLAMA_KV_CACHE_TYPE=q8_0` (halves context memory). feura sends the context size
 itself (`context_window` in the config), so `OLLAMA_CONTEXT_LENGTH` is not needed.
 After the first chat, run `ollama ps`: it should say `100% GPU`. If it shows a CPU
 share, lower `context_window`.
@@ -102,7 +102,7 @@ read the full license before any commercial use.
   to see the arguments, the permission decision and the output.
 - **Approvals**: when an action needs permission, the run stops at a yellow card that
   shows exactly what will run. *Approve once*, *Allow for this chat* (offered only for
-  repeatable, non-destructive actions; forgotten when Feura restarts) or *Deny*.
+  repeatable, non-destructive actions; forgotten when feura restarts) or *Deny*.
 - **Stop** cancels the request: streaming stops, pending approvals are withdrawn and
   running commands are killed with their child processes.
 - **Undo file changes**: every file the assistant writes, edits, moves or deletes is
@@ -117,8 +117,8 @@ read the full license before any commercial use.
 - **Activity log**: every attempted action with decision, outcome and duration. The
   same records are appended to `logs\actions.jsonl` in the data folder.
 
-Data folder: `%LOCALAPPDATA%\Feura` (config, database, logs, checkpoints, uploads).
-Default workspace: `%LOCALAPPDATA%\Feura\workspace`.
+Data folder: `%LOCALAPPDATA%\feura` (config, database, logs, checkpoints, uploads).
+Default workspace: `%LOCALAPPDATA%\feura\workspace`.
 
 ## Permissions
 
@@ -136,7 +136,7 @@ from resolved paths and a command classifier. Nothing the model writes can chang
 | Delete anything; overwrite by moving | Asks every time |
 | Any other terminal command: running programs, installs, network, `git push`, publishing, system or account changes | Asks, with the reason shown |
 | Anything outside the workspace; files that usually hold secrets (`.env`, keys); `.git` internals | Asks |
-| Feura's own data folder, its control API, its program files; catastrophic commands (`format`, `rm -rf /` …) | Always blocked |
+| feura's own data folder, its control API, its program files; catastrophic commands (`format`, `rm -rf /` …) | Always blocked |
 
 Other safeguards:
 
@@ -168,7 +168,7 @@ installs, network and publishing commands still ask.
 
 ## Configuration
 
-Edit `%LOCALAPPDATA%\Feura\config.toml` (created on first start; see
+Edit `%LOCALAPPDATA%\feura\config.toml` (created on first start; see
 `config.example.toml`) and restart. API keys never go in this file: set an environment
 variable, or put `NAME=value` lines in `secrets.env` in the same folder.
 
@@ -316,7 +316,7 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
 - *Tool-call round trip fails in doctor*: update Ollama; try `think = false`
   (the default) or the `qwen3:8b` fallback.
 - *Slow answers*: check `ollama ps` for `100% GPU`; lower `context_window`.
-- *"Open Feura from its launch link"*: use the full link printed in the terminal.
+- *"Open feura from its launch link"*: use the full link printed in the terminal.
 - *Commands refused with a sandbox error*: see the message; either install Docker
   Desktop or set `sandbox.allow_degraded = true`.
 

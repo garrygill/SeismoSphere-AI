@@ -160,7 +160,7 @@ def load_chunks(path: Path, chunk_chars: int, overlap: int) -> list[Chunk]:
             lines = [line.strip() for line in text.splitlines() if line.strip()]
             chunks += _chunk_units(lines, chunk_chars, overlap, "p.", page=number)
         if not chunks:
-            raise IngestError("no extractable text (a scanned PDF needs OCR, which Feura does not do)")
+            raise IngestError("no extractable text (a scanned PDF needs OCR, which feura does not do)")
         return chunks
     if suffix == ".docx":
         try:

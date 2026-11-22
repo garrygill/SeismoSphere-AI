@@ -12,7 +12,7 @@ Policy summary (default mode):
   ask    - anything outside the workspace, sensitive files, deletes,
            overwriting moves, every other terminal command (installs, network,
            publishing, system changes, arbitrary programs), unknown URLs;
-  deny   - Feura's own data directory and control API, catastrophic commands,
+  deny   - feura's own data directory and control API, catastrophic commands,
            and everything that writes or executes when mode = "readonly".
 """
 
@@ -123,7 +123,7 @@ class PermissionEngine:
         resolved = Path(os.path.realpath(candidate))
         info.path = resolved
         info.inside = _is_within(resolved, self.workspace)
-        # Feura's home is protected. The default workspace lives inside it, and
+        # feura's home is protected. The default workspace lives inside it, and
         # only that subtree is open; a workspace that *contains* the home
         # directory does not unlock it.
         workspace_in_home = _is_within(self.workspace, self.home)
@@ -140,7 +140,7 @@ class PermissionEngine:
         if info.error:
             return Decision.deny(f"invalid path: {info.error}"), info
         if info.protected:
-            return Decision.deny("Feura's own data directory is off limits to tools"), info
+            return Decision.deny("feura's own data directory is off limits to tools"), info
         if not info.inside:
             return Decision.ask(f"{what} outside the workspace: {info.path}", "outside_workspace",
                                 grant_key=f"read_outside:{info.path.parent}"), info
@@ -153,9 +153,9 @@ class PermissionEngine:
         if info.error:
             return Decision.deny(f"invalid path: {info.error}"), info
         if info.protected:
-            return Decision.deny("Feura's own data directory is off limits to tools"), info
+            return Decision.deny("feura's own data directory is off limits to tools"), info
         if _is_within(info.path, self.app_dir):
-            return Decision.deny("Feura's own program files cannot be modified by tools"), info
+            return Decision.deny("feura's own program files cannot be modified by tools"), info
         if self.readonly:
             return Decision.deny("permissions.mode is 'readonly': nothing may be modified"), info
         if not info.inside:
@@ -173,13 +173,13 @@ class PermissionEngine:
         if info.error:
             return Decision.deny(f"invalid path: {info.error}"), info
         if info.protected:
-            return Decision.deny("Feura's own data directory is off limits to tools"), info
+            return Decision.deny("feura's own data directory is off limits to tools"), info
         if _is_within(info.path, self.app_dir):
-            return Decision.deny("Feura's own program files cannot be modified by tools"), info
+            return Decision.deny("feura's own program files cannot be modified by tools"), info
         if self.readonly:
             return Decision.deny("permissions.mode is 'readonly': nothing may be deleted"), info
         if info.path == self.workspace or _is_within(self.workspace, info.path) or _is_within(self.home, info.path):
-            return Decision.deny("refusing to delete the workspace root, a parent of it, or Feura's data"), info
+            return Decision.deny("refusing to delete the workspace root, a parent of it, or feura's data"), info
         where = "" if info.inside else " (outside the workspace)"
         return Decision.ask(f"delete {info.path}{where}", "destructive"), info
 
@@ -200,7 +200,7 @@ class PermissionEngine:
         if blocked:
             return Decision.deny(f"blocked command: {blocked}", "destructive")
         if self._touches_control_plane(command):
-            return Decision.deny("commands may not address Feura's own control API or data directory")
+            return Decision.deny("commands may not address feura's own control API or data directory")
         verdict = classify_command(command, shell=shell, workspace=self.workspace, cwd=cwd.path,
                                    extra_readonly=self.config.permissions.extra_readonly_commands)
         grant = "cmd:" + " ".join(command.split())

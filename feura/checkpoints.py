@@ -1,7 +1,7 @@
 """File checkpoints: what makes workspace edits reversible.
 
 Before a tool changes, moves or deletes a path, the previous state is saved
-under the Feura home directory. ``revert(run_id)`` restores everything a run
+under the feura home directory. ``revert(run_id)`` restores everything a run
 touched, newest change first. Deleted paths are moved into the checkpoint area
 rather than destroyed, so an approved delete can still be undone.
 """

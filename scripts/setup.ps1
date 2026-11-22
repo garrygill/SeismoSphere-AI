@@ -1,4 +1,4 @@
-# Feura setup for Windows. Run from the repository folder:
+# feura setup for Windows. Run from the repository folder:
 #   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 # It creates a virtual environment, installs the Python dependencies and,
 # if Ollama is installed, downloads the default chat and embedding models.
@@ -24,4 +24,4 @@ if (Get-Command ollama -ErrorAction SilentlyContinue) {
 
 Write-Host "`nChecking the installation..."
 & .\.venv\Scripts\python.exe -m feura doctor
-Write-Host "`nStart Feura with:  .\run.bat"
+Write-Host "`nStart feura with:  .\run.bat"

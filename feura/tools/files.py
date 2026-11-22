@@ -383,7 +383,7 @@ class DeletePath(Tool):
             ctx.checkpoints.trash(ctx.run_id, ctx.conversation_id, info.path)
         except OSError as exc:
             raise ToolError(f"delete failed: {exc.strerror or exc}") from exc
-        message = f"deleted {rel(ctx, info.path)} (kept in Feura's checkpoint area; the user can restore it)"
+        message = f"deleted {rel(ctx, info.path)} (kept in feura's checkpoint area; the user can restore it)"
         return ToolResult(True, message, summary=f"deleted {rel(ctx, info.path)}")
 
 

@@ -1,4 +1,4 @@
-// Browser smoke test for the Feura UI (Playwright + Chromium).
+// Browser smoke test for the feura UI (Playwright + Chromium).
 //
 // 1. Create an empty data folder with a config.toml that selects the scripted
 //    "mock" provider and points options.script at tests/browser/demo_script.json
@@ -44,7 +44,7 @@ const log = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`); if (!o
   log(final.every((s) => s === 'ok') && final.length === 5, 'all actions finished ok after approval: ' + final.join());
   await page.click('.action >> nth=3');
   const out = await page.textContent('.action >> nth=3');
-  log(out.includes('Hello, Feura!') && out.includes('you approved this'), 'expanded action shows the real command output and the approval');
+  log(out.includes('Hello, feura!') && out.includes('you approved this'), 'expanded action shows the real command output and the approval');
   log(fs.existsSync(`${ws}/greet.py`), 'greet.py really exists in the workspace');
   log((await page.$$eval('#tasks li', (l) => l.map((x) => x.dataset.status))).every((s) => s === 'done'), 'tasks all done');
   log(await page.$('.msg-assistant pre code') !== null && await page.$('.msg-assistant strong') !== null, 'markdown rendered (code block, bold)');

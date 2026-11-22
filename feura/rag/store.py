@@ -180,7 +180,7 @@ class KnowledgeBase:
         if item["kind"] == "upload":
             root = Path(item["root"])
             folder = root if root.is_dir() else root.parent
-            if folder.parent == self.uploads_dir:  # only remove Feura's own copy
+            if folder.parent == self.uploads_dir:  # only remove feura's own copy
                 shutil.rmtree(folder, ignore_errors=True)
         self._version += 1
         return True

@@ -1,4 +1,4 @@
-// Feura web UI. No framework and no innerHTML with dynamic text: everything the
+// feura web UI. No framework and no innerHTML with dynamic text: everything the
 // model or a tool produced is inserted as text nodes, so it cannot inject markup
 // or trigger requests (an approval can only come from a real button click).
 "use strict";
@@ -166,7 +166,7 @@ function holdCard(approval) {
   buttons.append(once);
   if (approval.can_remember) {
     const chat = el("button", "", "Allow for this chat");
-    chat.title = "Do not ask again for this exact action in this chat (until Feura restarts)";
+    chat.title = "Do not ask again for this exact action in this chat (until feura restarts)";
     chat.addEventListener("click", () => decide("approve", "conversation"));
     buttons.append(chat);
   }
@@ -651,10 +651,10 @@ $("memoryForm").addEventListener("submit", async (event) => {
     const conversations = await refreshChatList();
     if (conversations.length) await openConversation(conversations[0].id); else await newChat();
     if (state.status && state.status.interrupted_runs) {
-      $("timeline").append(el("p", "notice warning", `${state.status.interrupted_runs} request(s) were interrupted when Feura last stopped. They are marked in their conversations.`));
+      $("timeline").append(el("p", "notice warning", `${state.status.interrupted_runs} request(s) were interrupted when feura last stopped. They are marked in their conversations.`));
     }
   } catch (err) {
-    $("timeline").append(el("p", "notice warning", `Feura could not load: ${err.message}`));
+    $("timeline").append(el("p", "notice warning", `feura could not load: ${err.message}`));
   }
   setInterval(loadStatus, 20000);
 })();

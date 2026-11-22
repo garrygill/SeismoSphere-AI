@@ -34,10 +34,10 @@ from .providers import ProviderError
 WEB_DIR = Path(__file__).parent / "web"
 COOKIE = "feura_session"
 
-NO_SESSION_PAGE = """<!doctype html><meta charset="utf-8"><title>Feura</title>
+NO_SESSION_PAGE = """<!doctype html><meta charset="utf-8"><title>feura</title>
 <body style="font-family:system-ui;max-width:34rem;margin:15vh auto;line-height:1.5;padding:0 1rem">
-<h1 style="font-size:1.3rem">Open Feura from its launch link</h1>
-<p>This page needs the session key that Feura printed in its terminal window when it started
+<h1 style="font-size:1.3rem">Open feura from its launch link</h1>
+<p>This page needs the session key that feura printed in its terminal window when it started
 (a link ending in <code>?k=…</code>). Open that link once in this browser and the page will work.</p>
 </body>"""
 
@@ -59,7 +59,7 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         if host not in hosts:
             return error("unexpected Host header", 403)
         if not hmac.compare_digest(request.cookies.get(COOKIE, ""), token):
-            return error("no valid session; open the launch link printed in the Feura terminal", 401)
+            return error("no valid session; open the launch link printed in the feura terminal", 401)
         site = request.headers.get("sec-fetch-site")
         if site and site not in ("same-origin", "none"):
             return error("cross-site requests are not accepted", 403)
@@ -315,7 +315,7 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         if not path.exists():
             return error(f"path not found: {path}", 404)
         if path == harness.home or harness.home in path.parents:
-            return error("Feura's own data directory cannot be imported")
+            return error("feura's own data directory cannot be imported")
         import_id = harness.knowledge.create_import(path, "folder" if path.is_dir() else "file")
         harness.spawn(index_job(import_id))
         return JSONResponse({"import_id": import_id})
