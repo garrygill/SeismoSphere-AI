@@ -47,6 +47,9 @@ code, pre { font-family: var(--code); font-size: .88em; }
 /* rail */
 .rail { background: var(--spruce); color: var(--rail-ink); display: flex; flex-direction: column; padding: .9rem .7rem; min-height: 0; }
 .rail-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .8rem; }
+.brand { display: flex; align-items: center; gap: .6rem; }
+.brand img { display: block; }
+.welcome-logo { display: block; margin-bottom: 1.1rem; }
 .wordmark { font-size: 1.5rem; font-weight: 700; font-stretch: 78%; letter-spacing: .04em; }
 .rail button { background: transparent; color: inherit; border-color: transparent; text-align: left; width: 100%; }
 .rail button:hover, .rail button[aria-current=true] { background: var(--spruce-lift); }

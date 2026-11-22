@@ -1,3 +1,5 @@
+<img src="docs/logo.png" alt="feura logo" width="96">
+
 # feura
 
 A local AI assistant with an agent harness: it chats, plans, reads and edits files, runs

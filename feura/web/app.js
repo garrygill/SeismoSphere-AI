@@ -232,7 +232,12 @@ function scrollDown(force) {
 
 function welcome() {
   const box = el("div", "welcome");
-  box.append(el("h2", "", "What should we work on?"));
+  const logo = el("img", "welcome-logo");
+  logo.src = "/static/icon.png";
+  logo.alt = "feura";
+  logo.width = 76;
+  logo.height = 76;
+  box.append(logo, el("h2", "", "What should we work on?"));
   box.append(el("p", "", "The assistant can read and edit files in your workspace, run sandboxed commands, search the web and look things up in documents you import."));
   const list = el("ul");
   ["Reading and reversible edits in the workspace happen right away.",
