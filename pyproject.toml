@@ -29,7 +29,7 @@ feura = "feura.__main__:main"
 include = ["feura*"]
 
 [tool.setuptools.package-data]
-feura = ["web/*"]
+feura = ["web/*", "web/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

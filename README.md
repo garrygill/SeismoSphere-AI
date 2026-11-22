@@ -7,7 +7,9 @@ sandboxed terminal commands, searches the web and answers from documents you imp
 and it asks before doing anything risky. It runs on your own PC with an open-weight
 model; no paid API is required.
 
-![An approval request in the chat](docs/approval.png)
+![The home screen with a request being written](docs/home.png)
+
+![The result: the request, then a checklist that can be ticked off](docs/checklist.png)
 
 ## What this is and is not
 
@@ -99,25 +101,44 @@ read the full license before any commercial use.
 
 ## Using it
 
-- **Chat**: type a question or a task. Answers stream in. Every tool call appears as a
-  row with its real status (running, done, failed, blocked, denied) and can be expanded
-  to see the arguments, the permission decision and the output.
-- **Approvals**: when an action needs permission, the run stops at a yellow card that
+The interface is one quiet column: a writing line, your request, the reply.
+
+- **Ask**: write a request on the line and press Enter or **Send**. The sentence you
+  wrote moves up to become the *Your request* line of the result, so you can follow it.
+- **Attach file** puts a file chip inside your sentence ("Turn `Meeting notes.txt` into
+  a checklist"). The file is saved to the workspace's `attachments` folder and the
+  assistant reads it from there; PDF and Word files are converted to text first.
+- **While it works** a status line says what the assistant is actually doing ("Reading
+  meeting notes…", "Running pytest…") with a **Stop** control. Replies are shown whole
+  when they are ready rather than typed out. A reply that arrives at once skips the
+  status line.
+- **Checklists**: when a reply contains a to-do list, the items are checkboxes with a
+  running count. Ticking one is saved into the conversation, so it survives a restart
+  and the assistant sees the current state on your next request.
+- **Follow up** on the line beneath the result; it continues the same conversation.
+- **Steps**: under a reply, "3 steps" opens the list of tool calls with their real
+  status, arguments, permission decision and output. Steps that did not succeed are
+  called out in the summary.
+- **Approvals**: when an action needs permission, the request stops at a card that
   shows exactly what will run. *Approve once*, *Allow for this chat* (offered only for
   repeatable, non-destructive actions; forgotten when feura restarts) or *Deny*.
-- **Stop** cancels the request: streaming stops, pending approvals are withdrawn and
-  running commands are killed with their child processes.
+- **If something fails** your request stays on screen with the reason and a **Retry**
+  button; retrying does not duplicate the request.
 - **Undo file changes**: every file the assistant writes, edits, moves or deletes is
-  checkpointed first. A request that changed files gets an undo button.
-- **Documents**: import a folder, a repository or single files (PDF, Word `.docx`,
-  text, Markdown, source code). *Re-index* picks up changed and deleted files;
-  *Remove* deletes the index entries (your original files are never touched). Files
-  that could not be read are listed with the reason.
-- **Memory**: short notes about the workspace, given to the model at the start of each
-  new chat. The assistant can add notes; you can add and delete them. A `FEURA.md` file
-  in the workspace root is also included as project notes.
-- **Activity log**: every attempted action with decision, outcome and duration. The
-  same records are appended to `logs\actions.jsonl` in the data folder.
+  checkpointed first. A request that changed files gets an undo control.
+- **History** (top right) lists earlier conversations; the home screen offers the most
+  recent ones under *Pick up where you left off*.
+- **Settings** (gear icon) shows the model, sandbox and workspace, and leads to:
+  - **Documents**: import a folder, a repository or single files (PDF, Word `.docx`,
+    text, Markdown, source code). *Re-index* picks up changed and deleted files;
+    *Remove* deletes the index entries (your original files are never touched).
+  - **Memory**: short notes about the workspace, given to the model at the start of
+    each new chat. A `FEURA.md` file in the workspace root is included as project notes.
+  - **Activity log**: every attempted action with decision, outcome and duration. The
+    same records are appended to `logs\actions.jsonl` in the data folder.
+
+Motion is limited to what changes (the sentence in flight, short fades, the checkmark)
+and is switched off entirely when your system asks for reduced motion.
 
 Data folder: `%LOCALAPPDATA%\feura` (config, database, logs, checkpoints, uploads).
 Default workspace: `%LOCALAPPDATA%\feura\workspace`.
@@ -243,6 +264,7 @@ feura/
   permissions.py  path rules and terminal command classifier (allow / ask / deny)
   approvals.py    pending approvals; resolved only by the authenticated UI
   context.py      frozen system prompt, token estimates, compaction (elide, then summarise)
+  checklist.py    task items in a reply: counting and ticking
   checkpoints.py  snapshots that make file changes undoable
   sandbox/        restricted (Job Object / POSIX) and Docker backends
   tools/          files, terminal, web, knowledge search, memory, task list
@@ -261,13 +283,14 @@ messages are kept verbatim in it). The full history stays visible in the UI.
 Runtime (`requirements.txt`): starlette, uvicorn, httpx2, pydantic, numpy, pypdf,
 python-docx. Optional: `anthropic` (only for the Claude provider). Tests: pytest.
 External programs: Ollama (default model runtime); Docker Desktop (optional sandbox).
-The UI uses no JavaScript libraries and no web fonts.
+The UI uses no JavaScript libraries. Its two typefaces, Inter and Newsreader (both SIL Open
+Font License 1.1), are bundled in `feura/web/fonts`, so nothing is fetched from the internet.
 
 ## What was tested
 
 Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on a GPU.
 
-- `python -m pytest`: **143 tests pass**, also in a clean virtual environment with the
+- `python -m pytest`: **153 tests pass**, also in a clean virtual environment with the
   current PyPI releases. They drive the real harness with a scripted provider and cover:
   approval enforcement (denied actions do not run, nothing runs while pending, guessed
   approval ids fail, self-approval attempts via arguments or text fail), workspace
@@ -277,9 +300,14 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
   errors, compaction, redaction, persistence across restart, undo, document import with
   page/line citations plus update and delete, web fetch policy and SSRF blocking, the
   HTTP session guard, and provider adapters against canned responses.
-- Browser test (`tests/browser/ui_test.js`, Chromium): 27 checks against the real server:
-  streaming, live action rows, approval and denial, stop, document import and search,
-  citation rendering, activity log, reload, undo, phone width.
+- Browser test (`tests/browser/ui_test.js`, Chromium): 77 checks against the real server
+  at desktop width, phone width and with reduced motion. It measures the send-to-result
+  sequence (every word and the file chip start where they sat in the composer and land
+  on the real request line, 220 ms, no scaling, header fixed), and covers a short
+  request, a wrapped request with an attachment, an instant reply (no loading line, not
+  held back by the animation), a slow reply, a failed run and a failed submission with
+  Retry, duplicate-submit protection, checklist ticking and persistence, follow-ups,
+  approvals, Stop, undo and screen-reader announcements.
 - The Claude adapter was exercised against the real `anthropic` SDK with a mocked
   transport (request shape and stream parsing), not against the live API.
 

@@ -297,6 +297,12 @@ class Store:
         rows = self.query("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id", (cid, after_id))
         return [self._row_to_message(r) for r in rows]
 
+    def get_message(self, message_id: int) -> dict | None:
+        return self.one("SELECT * FROM messages WHERE id=?", (message_id,))
+
+    def update_message_content(self, message_id: int, content: str) -> None:
+        self.execute("UPDATE messages SET content=? WHERE id=?", (content, message_id))
+
     def message_rows(self, cid: str) -> list[dict]:
         return self.query("SELECT * FROM messages WHERE conversation_id=? ORDER BY id", (cid,))
 

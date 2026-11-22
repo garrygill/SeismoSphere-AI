@@ -1,16 +1,23 @@
-[
- {"thinking": "The user wants a small script. Plan first, then look at the folder.", "text": "I'll plan this, then check the workspace.",
-  "tool_calls": [{"name": "update_tasks", "arguments": {"tasks": [{"text": "Inspect the workspace", "status": "in_progress"}, {"text": "Write greet.py", "status": "pending"}, {"text": "Run it to verify", "status": "pending"}]}},
-                 {"name": "list_dir", "arguments": {"path": "."}}]},
- {"text": "The folder is empty. Writing the script and running it.",
-  "tool_calls": [{"name": "write_file", "arguments": {"path": "greet.py", "content": "def greet(name):\n    return f\"Hello, {name}!\"\n\nprint(greet(\"feura\"))\n"}},
-                 {"name": "run_command", "arguments": {"command": "python3 greet.py"}}]},
- {"text": "Done.\n\n- Created `greet.py` with a `greet(name)` function.\n- Ran it: the output was **Hello, feura!**\n\n```python\nprint(greet(\"feura\"))\n```\n",
-  "tool_calls": [{"name": "update_tasks", "arguments": {"tasks": [{"text": "Inspect the workspace", "status": "done"}, {"text": "Write greet.py", "status": "done"}, {"text": "Run it to verify", "status": "done"}]}}]},
- {"text": "All three steps are complete."},
- {"text": "This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested.", "delay": 0.08, "chunk": 6},
- {"tool_calls": [{"name": "search_knowledge", "arguments": {"query": "Kestrel pump warranty"}}]},
- {"text": "The Kestrel pump warranty is 18 months from delivery [source: pump-manual.md, lines 1-3]."},
- {"tool_calls": [{"name": "delete_path", "arguments": {"path": "greet.py"}}]},
- {"text": "I did not delete the file because you denied it."}
-]
+{"rules": [
+  {"when": "checklist", "steps": [
+    {"delay_before": 0.9, "tool_calls": [{"name": "read_file", "arguments": {"path": "{attachment}"}}]},
+    {"delay_before": 0.9, "text": "# Meeting checklist\n\n- [ ] Confirm the launch date\n- [ ] Send the revised timeline to the team\n- [ ] Schedule the next check-in"}
+  ]},
+  {"when": "instant", "steps": [{"text": "Here you go, straight away."}]},
+  {"when": "slow", "steps": [{"delay_before": 2.2, "text": "That took a while, but here it is."}]},
+  {"when": "flaky", "steps": [
+    {"error": "the model runtime refused the connection", "times": 1},
+    {"text": "It worked on the second attempt."}
+  ]},
+  {"when": "run the script", "steps": [
+    {"tool_calls": [
+      {"name": "write_file", "arguments": {"path": "greet.py", "content": "print(\"Hello, feura!\")\n"}},
+      {"name": "run_command", "arguments": {"command": "python3 greet.py"}}
+    ]},
+    {"text": "Ran it: the output was **Hello, feura!**"}
+  ]},
+  {"when": "book the room", "steps": [
+    {"delay_before": 0.4, "text": "# Meeting checklist\n\n- [ ] Confirm the launch date\n- [ ] Send the revised timeline to the team\n- [ ] Schedule the next check-in\n- [ ] Book the room"}
+  ]},
+  {"when": "", "steps": [{"delay_before": 0.5, "text": "Hello! What would you like to work on?"}]}
+]}

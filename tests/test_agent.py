@@ -469,3 +469,24 @@ def test_edit_and_revert_restores_previous_content(make_harness):
     assert all(r["ok"] for r in results), results
     assert (h.workspace / "app.py").read_bytes() == b"def f():\r\n    return 1\r\n"
     assert not (h.workspace / "new.py").exists() and not (h.workspace / "src" / "app.py").exists()
+
+
+def test_stop_before_the_run_takes_its_first_step_still_finishes(make_harness):
+    """Cancelling in the same event-loop tick as submission must not leave
+    the conversation stuck or lose the user's message."""
+    h, _ = make_harness([{"text": "never shown"}, {"text": "second works"}])
+    conv = h.store.create_conversation(str(h.workspace))
+
+    async def scenario():
+        run_obj = h.start_run(conv["id"], "hello")
+        assert run_obj.cancel()                                   # no await in between: the task has not started
+        events = [e async for e in run_obj.subscribe()]
+        return run_obj, events
+
+    run_obj, events = run(scenario())
+    assert run_obj.status == "cancelled" and events[-1]["type"] == "run_finished"
+    assert conv["id"] not in h.active
+    assert [m.content for m in h.store.get_messages(conv["id"])] == ["hello"]   # the request was kept
+    assert h.store.get_run(run_obj.id)["status"] == "cancelled"
+    again, _ = run(drive(h, conv["id"], "again"))
+    assert again.status == "completed"

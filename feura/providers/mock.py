@@ -12,12 +12,21 @@ A step is a dict with any of:
   error       raise ProviderError(message) instead of answering
   retryable   mark that error as transient
 A step may also be a callable ``(messages) -> dict`` to react to tool results.
+
+Instead of a list, the script can be ``{"rules": [{"when": "text", "steps": [...]}]}``.
+The first rule whose ``when`` occurs in the latest user message is used (an
+empty ``when`` matches everything), and its steps are played in order within
+that request. Rule steps additionally understand:
+  delay_before  seconds of silence before the reply starts (a slow model)
+  times         with ``error``: fail this many times, then move on (for retry)
+  "{attachment}" inside tool-call arguments: the path of the attached file
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 import zlib
 from pathlib import Path
 from typing import AsyncIterator
@@ -36,6 +45,11 @@ class MockProvider(Provider):
         steps = script
         if steps is None and (cfg.options or {}).get("script"):
             steps = json.loads(Path(cfg.options["script"]).read_text(encoding="utf-8"))
+        self.rules: list | None = None
+        if isinstance(steps, dict):
+            self.rules = list(steps.get("rules", []))
+            steps = []
+        self._failures: dict[tuple[int, int], int] = {}
         self.script: list = list(steps or [])
         self.loop_script = bool((cfg.options or {}).get("loop"))
         self.requests: list[dict] = []   # every request the harness made, for assertions
@@ -47,9 +61,15 @@ class MockProvider(Provider):
 
     async def stream_chat(self, *, system, messages, tools, max_tokens, epoch=0) -> AsyncIterator[StreamEvent]:
         self.requests.append({"system": system, "messages": list(messages), "tools": tools, "max_tokens": max_tokens, "epoch": epoch})
-        if self._index >= len(self.script) and self.loop_script and self.script:
+        if self.rules is not None:
+            step = self._rule_step(system, messages)
+            if step.get("delay_before"):
+                await asyncio.sleep(float(step["delay_before"]))
+        elif self._index >= len(self.script) and self.loop_script and self.script:
             self._index = 0
-        if self._index < len(self.script):
+        if self.rules is not None:
+            pass
+        elif self._index < len(self.script):
             step = self.script[self._index]
             self._index += 1
         else:
@@ -72,6 +92,34 @@ class MockProvider(Provider):
             yield StreamEvent("tool_call", call=ToolCall(id=tc.get("id") or new_call_id(), name=tc["name"], arguments=tc.get("arguments", {})))
         yield StreamEvent("usage", input_tokens=step.get("input_tokens"), output_tokens=step.get("output_tokens"))
         yield StreamEvent("done", stop_reason=step.get("stop_reason") or ("tool_calls" if calls else "stop"))
+
+    def _rule_step(self, system: str, messages) -> dict:
+        from ..context import NOTICE_PREFIX, SUMMARIZER_SYSTEM
+        if system == SUMMARIZER_SYSTEM:
+            return {"text": "Goal: (scripted summary). Done: earlier steps. State: continuing."}
+        last = max((i for i, m in enumerate(messages) if m.role == "user" and not m.content.startswith(NOTICE_PREFIX)),
+                   default=-1)
+        request = messages[last].content if last >= 0 else ""
+        position = sum(1 for m in messages[last + 1:] if m.role == "assistant")
+        for rule_index, rule in enumerate(self.rules or []):
+            if str(rule.get("when", "")).lower() not in request.lower():
+                continue
+            pending = []
+            for step_index, step in enumerate(rule.get("steps", [])):
+                key = (rule_index, step_index)
+                if step.get("error") and "times" in step and self._failures.get(key, 0) >= int(step["times"]):
+                    continue                                   # this failure has been used up
+                pending.append((key, step))
+            if position >= len(pending):
+                return {"text": "(scripted provider: no more steps for this request)"}
+            key, step = pending[position]
+            if step.get("error"):
+                self._failures[key] = self._failures.get(key, 0) + 1
+            found = re.search(r'workspace path: "([^"]+)"', request)
+            if found and step.get("tool_calls"):
+                step = json.loads(json.dumps(step).replace("{attachment}", found.group(1).replace('"', '\\"')))
+            return step
+        return {"text": "(scripted provider: no rule matches this request)"}
 
     async def embed(self, texts, model):
         # Deterministic bag-of-characters vectors: enough to exercise the

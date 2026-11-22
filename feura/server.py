@@ -12,6 +12,7 @@ neither model output nor a sandboxed command can read it to approve actions.
 from __future__ import annotations
 
 import asyncio
+import filecmp
 import hmac
 import json
 import re
@@ -29,7 +30,9 @@ from starlette.staticfiles import StaticFiles
 
 from . import __version__
 from .agent import Harness, HarnessError
+from .checklist import count_tasks, toggle_task
 from .providers import ProviderError
+from .rag.ingest import IngestError, load_chunks
 
 WEB_DIR = Path(__file__).parent / "web"
 COOKIE = "feura_session"
@@ -112,7 +115,7 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         return FileResponse(WEB_DIR / "index.html", headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-                                       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                                       "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
         })
 
@@ -227,6 +230,76 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         data = await body(request)
         run = harness.start_run(request.path_params["cid"], str(data.get("text", "")))
         return JSONResponse({"run_id": run.id})
+
+    async def retry_last(request: Request) -> Response:
+        run = harness.start_run(request.path_params["cid"], "", retry=True)
+        return JSONResponse({"run_id": run.id})
+
+    async def set_task_state(request: Request) -> Response:
+        """Tick or untick one checklist item inside a stored reply."""
+        data = await body(request)
+        row = harness.store.get_message(int(request.path_params["mid"]))
+        if row is None or row["role"] != "assistant":
+            return error("message not found", 404)
+        cid = row["conversation_id"]
+        if cid in harness.active:
+            return error("wait for the current request to finish before changing this checklist", 409)
+        try:
+            content = toggle_task(row["content"], int(data["index"]), bool(data["checked"]))
+        except IndexError:
+            return error("checklist item not found", 404)
+        if content != row["content"]:
+            conv = harness.store.get_conversation(cid)
+            harness.store.update_message_content(row["id"], content)
+            # The stored reply changed, so the prompt prefix did too: new epoch.
+            harness.store.update_conversation(cid, epoch=(conv["epoch"] if conv else 0) + 1)
+        done, total = count_tasks(content)
+        return JSONResponse({"done": done, "total": total})
+
+    async def attach_file(request: Request) -> Response:
+        """Save a file the user attached to a message into workspace/attachments."""
+        raw = Path(request.query_params.get("name", "").replace("\\", "/")).name
+        name = re.sub(r'[\x00-\x1f<>:"/\\|?*\[\]]', "_", raw).strip(" .")[:120] or "attachment"
+        folder = harness.workspace / "attachments"
+        folder.mkdir(parents=True, exist_ok=True)
+        limit = harness.config.knowledge.max_file_mb * 1024 * 1024
+        incoming = folder / f".{uuid.uuid4().hex}.part"
+        size = 0
+        with open(incoming, "wb") as handle:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > limit:
+                    break
+                handle.write(chunk)
+        if size > limit or size == 0:
+            incoming.unlink(missing_ok=True)
+            if size == 0:
+                return error("the file is empty")
+            return error(f"file is larger than {harness.config.knowledge.max_file_mb} MB", 413)
+        # Attaching the same file again reuses it; a different file with the
+        # same name gets a numbered name so nothing is overwritten.
+        target = folder / name
+        counter = 2
+        while target.exists() and not filecmp.cmp(incoming, target, shallow=False):
+            target = folder / f"{Path(name).stem} ({counter}){Path(name).suffix}"
+            counter += 1
+        incoming.replace(target)
+        readable = target
+        if target.suffix.lower() in (".pdf", ".docx"):
+            # The model reads text, so keep an extracted copy next to the original.
+            try:
+                chunks = await asyncio.to_thread(load_chunks, target, 10 ** 9, 0)
+            except IngestError as exc:
+                target.unlink(missing_ok=True)
+                return error(f"could not read {target.name}: {exc}", 422)
+            readable = target.with_name(target.name + ".txt")
+            readable.write_text("\n\n".join(f"[{c.locator}]\n{c.text}" for c in chunks), encoding="utf-8")
+        else:
+            with open(target, "rb") as handle:
+                if b"\x00" in handle.read(8192):
+                    target.unlink(missing_ok=True)
+                    return error("this looks like a binary file; attach text, Markdown, code, PDF or Word files", 415)
+        return JSONResponse({"name": target.name, "path": readable.relative_to(harness.workspace).as_posix(), "size": size})
 
     # ---- runs --------------------------------------------------------------------
 
@@ -397,6 +470,9 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         Route("/api/conversations/{cid}", api(delete_conversation, mutating=True), methods=["DELETE"]),
         Route("/api/conversations/{cid}/grants", api(revoke_grants, mutating=True), methods=["DELETE"]),
         Route("/api/conversations/{cid}/messages", api(post_message, mutating=True), methods=["POST"]),
+        Route("/api/conversations/{cid}/retry", api(retry_last, mutating=True), methods=["POST"]),
+        Route("/api/messages/{mid:int}/tasks", api(set_task_state, mutating=True), methods=["PATCH"]),
+        Route("/api/attachments", api(attach_file, mutating=True), methods=["POST"]),
         Route("/api/runs/{rid}/events", api(run_events), methods=["GET"]),
         Route("/api/runs/{rid}/cancel", api(cancel_run, mutating=True), methods=["POST"]),
         Route("/api/runs/{rid}/revert", api(revert_run, mutating=True), methods=["POST"]),

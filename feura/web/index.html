@@ -8,111 +8,127 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<div class="app" id="app">
-  <nav class="rail" aria-label="Conversations and sections">
-    <div class="rail-head">
-      <span class="brand"><img src="/static/icon.png" alt="" width="32" height="32"><span class="wordmark">feura</span></span>
-      <button class="rail-toggle" id="railClose" aria-label="Close menu">Close</button>
-    </div>
-    <button class="new-chat" id="newChat">New chat</button>
-    <ul class="chat-list" id="chatList" aria-label="Conversations"></ul>
-    <div class="rail-nav">
-      <button data-view="documents" id="navDocuments">Documents</button>
-      <button data-view="memory" id="navMemory">Memory</button>
-      <button data-view="activity" id="navActivity">Activity log</button>
-    </div>
-  </nav>
+<div class="page">
+  <header class="top">
+    <button class="brand" id="homeLink" aria-label="feura, start a new request">
+      <svg class="icon ghost" viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M12 3.4c4.9 0 8.6 3.3 8.6 7.7 0 4.5-3.8 7.9-8.6 7.9-1 0-2-.15-2.9-.42l-3.3 2c-.75.45-1.66-.2-1.5-1.05l.62-3.5c-.95-1.4-1.52-3.1-1.52-4.93 0-4.4 3.7-7.7 8.6-7.7z"/><circle class="eye" cx="10.1" cy="10.6" r="1.25"/><circle class="eye" cx="14.3" cy="10.2" r="1.25"/></svg>
+      <span class="wordmark">feura</span>
+    </button>
+    <nav class="top-nav" aria-label="Main">
+      <button class="text-button" id="navHistory">History</button>
+      <button class="icon-button" id="navSettings" aria-label="Settings">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </nav>
+  </header>
 
-  <main class="main">
-    <header class="bar">
-      <button class="rail-toggle" id="railOpen" aria-label="Open menu">Menu</button>
-      <h1 id="viewTitle">New chat</h1>
-      <div class="bar-state" id="barState"></div>
-      <button class="side-toggle" id="sideToggle">Status</button>
-    </header>
-
-    <section class="view" id="viewChat">
-      <div class="timeline" id="timeline" aria-live="polite"></div>
-      <form class="composer" id="composer">
-        <textarea id="input" rows="1" placeholder="Ask a question or describe a task" aria-label="Message"></textarea>
-        <button type="submit" class="primary" id="send">Send</button>
-        <button type="button" class="stop" id="stop" hidden>Stop</button>
-      </form>
+  <main id="main">
+    <section class="view" id="viewHome">
+      <h1 class="display" id="homeTitle">Talk to Feura</h1>
+      <div id="homeSlot">
+        <form class="composer" id="composer">
+          <div class="line">
+            <div class="field sentence" id="field" role="textbox" aria-multiline="true" aria-label="Your request"
+                 data-placeholder="Ask a question or describe a task…" spellcheck="true"></div>
+            <button type="submit" class="send" id="send">Send
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+            </button>
+          </div>
+          <div class="under">
+            <button type="button" class="attach" id="attach">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg>
+              Attach file
+            </button>
+            <input type="file" id="fileInput" multiple hidden>
+            <span class="composer-note" id="composerNote"></span>
+          </div>
+        </form>
+      </div>
+      <div id="recent" hidden>
+        <h2 class="section-title">Pick up where you left off</h2>
+        <ul class="rows" id="recentList"></ul>
+      </div>
     </section>
 
-    <section class="view page" id="viewDocuments" hidden>
-      <p class="lede">feura looks passages up in these files when you ask about them. This is retrieval:
+    <section class="view" id="viewChat" hidden>
+      <div id="turns"></div>
+      <div id="chatSlot"></div>
+    </section>
+
+    <section class="view sub" id="viewHistory" hidden>
+      <button class="back" data-back>Back</button>
+      <h1 class="display">History</h1>
+      <ul class="rows" id="historyList"></ul>
+    </section>
+
+    <section class="view sub" id="viewSettings" hidden>
+      <button class="back" data-back>Back</button>
+      <h1 class="display">Settings</h1>
+      <h2 class="section-title">Model</h2>
+      <p id="modelState">Checking…</p>
+      <label class="field-label" for="providerSelect">Provider</label>
+      <select id="providerSelect"></select>
+      <p class="quiet" id="meterText">No request yet in this session.</p>
+      <h2 class="section-title">Terminal sandbox</h2>
+      <p id="sandboxState"></p>
+      <h2 class="section-title">Workspace</h2>
+      <p class="mono" id="workspacePath"></p>
+      <p class="quiet">Files you attach are saved in the workspace's attachments folder.</p>
+      <h2 class="section-title">Your data</h2>
+      <ul class="rows">
+        <li><span class="row-title">Documents</span><button class="row-action" data-view="documents">Open</button></li>
+        <li><span class="row-title">Memory</span><button class="row-action" data-view="memory">Open</button></li>
+        <li><span class="row-title">Activity log</span><button class="row-action" data-view="activity">Open</button></li>
+      </ul>
+    </section>
+
+    <section class="view sub" id="viewDocuments" hidden>
+      <button class="back" data-back="settings">Back to settings</button>
+      <h1 class="display">Documents</h1>
+      <p class="lede">Feura looks passages up in these files when you ask about them. This is retrieval:
         the files are indexed on this computer and the model itself is not retrained.</p>
-      <form class="row-form" id="importForm">
-        <label for="importPath">Folder or file on this computer</label>
-        <div class="row">
-          <input id="importPath" type="text" placeholder="C:\Users\you\Documents\project" autocomplete="off">
-          <button class="primary" type="submit">Import</button>
-        </div>
+      <form class="inline-form" id="importForm">
+        <label class="field-label" for="importPath">Folder or file on this computer</label>
+        <div class="line"><input id="importPath" type="text" placeholder="C:\Users\you\Documents\project" autocomplete="off">
+          <button class="send" type="submit">Import</button></div>
       </form>
-      <div class="drop" id="drop">
-        <label for="fileInput">Or add files from the browser (PDF, Word, text, Markdown, code)</label>
-        <input id="fileInput" type="file" multiple>
-      </div>
-      <p class="hint" id="embedState"></p>
+      <label class="field-label" for="docInput">Or add files from the browser (PDF, Word, text, Markdown, code)</label>
+      <input id="docInput" type="file" multiple>
+      <p class="quiet" id="embedState"></p>
       <div id="importList"></div>
-      <form class="row-form" id="searchForm">
-        <label for="searchQuery">Check what a question would find</label>
-        <div class="row">
-          <input id="searchQuery" type="text" placeholder="warranty period for the pump" autocomplete="off">
-          <button type="submit">Search documents</button>
-        </div>
+      <form class="inline-form" id="searchForm">
+        <label class="field-label" for="searchQuery">Check what a question would find</label>
+        <div class="line"><input id="searchQuery" type="text" placeholder="warranty period for the pump" autocomplete="off">
+          <button class="plain-button" type="submit">Search</button></div>
       </form>
       <div id="searchResults"></div>
     </section>
 
-    <section class="view page" id="viewMemory" hidden>
-      <p class="lede">Short notes feura keeps about this workspace and gives the model at the start of each new chat.
+    <section class="view sub" id="viewMemory" hidden>
+      <button class="back" data-back="settings">Back to settings</button>
+      <h1 class="display">Memory</h1>
+      <p class="lede">Short notes Feura keeps about this workspace and gives the model at the start of each new chat.
         The assistant can add notes; you can add or delete any of them.</p>
-      <form class="row-form" id="memoryForm">
-        <label for="memoryText">Add a note</label>
-        <div class="row">
-          <input id="memoryText" type="text" maxlength="600" placeholder="Tests run with pytest -q from the repo root" autocomplete="off">
-          <button class="primary" type="submit">Save note</button>
-        </div>
+      <form class="inline-form" id="memoryForm">
+        <label class="field-label" for="memoryText">Add a note</label>
+        <div class="line"><input id="memoryText" type="text" maxlength="600" placeholder="Tests run with pytest -q from the repo root" autocomplete="off">
+          <button class="send" type="submit">Save note</button></div>
       </form>
-      <div id="memoryList"></div>
+      <ul class="rows" id="memoryList"></ul>
     </section>
 
-    <section class="view page" id="viewActivity" hidden>
+    <section class="view sub" id="viewActivity" hidden>
+      <button class="back" data-back="settings">Back to settings</button>
+      <h1 class="display">Activity log</h1>
       <p class="lede">Every tool call the assistant attempted, with the permission decision and what actually happened.
         Secrets are masked before anything is written here.</p>
       <div class="table-wrap"><table class="log" id="activityTable"></table></div>
     </section>
   </main>
-
-  <aside class="side" id="side" aria-label="Status">
-    <section>
-      <h2>Tasks</h2>
-      <ul class="tasks" id="tasks"><li class="empty">No plan yet for this chat.</li></ul>
-    </section>
-    <section>
-      <h2>Context</h2>
-      <div class="meter" role="img" aria-label="Context window used"><span id="meterFill"></span></div>
-      <p class="hint" id="meterText">No request yet.</p>
-    </section>
-    <section>
-      <h2>Model</h2>
-      <p id="modelState">Checking…</p>
-      <label class="hint" for="providerSelect">Provider</label>
-      <select id="providerSelect"></select>
-    </section>
-    <section>
-      <h2>Terminal sandbox</h2>
-      <p id="sandboxState"></p>
-    </section>
-    <section>
-      <h2>Workspace</h2>
-      <p class="path" id="workspacePath"></p>
-      <p class="hint" id="grantState"></p>
-    </section>
-  </aside>
 </div>
+<div class="sr-only" id="live" aria-live="polite"></div>
+<div class="sr-only" id="alert" role="alert"></div>
+<div id="flight" aria-hidden="true"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

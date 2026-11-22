@@ -27,7 +27,7 @@ from .approvals import ApprovalBroker
 from .checkpoints import CheckpointStore
 from .config import Config, secret_values
 from .context import (NOTICE_PREFIX, SUMMARIZER_REQUEST, SUMMARIZER_SYSTEM, build_messages, build_system_prompt,
-                      estimate_tokens, mechanical_summary, message_tokens, prompt_key, render_transcript,
+                      display_text, estimate_tokens, mechanical_summary, message_tokens, prompt_key, render_transcript,
                       split_for_summary)
 from .db import Store
 from .permissions import Decision, PermissionEngine
@@ -136,25 +136,37 @@ class Run:
 
     # ---- lifecycle -----------------------------------------------------------
 
-    async def execute(self, user_text: str) -> None:
+    def begin(self, user_text: str | None) -> None:
+        """Record the request. Runs synchronously at submission time, before
+        the background task exists, so the user's message is never lost.
+
+        ``user_text`` is None when retrying the last request: no new user
+        message is stored and the model continues from the existing history.
+        """
         store = self.h.store
+        self.emit({"type": "run_started", "run_id": self.id, "conversation_id": self.cid,
+                   "provider": self.provider.name, "model": self.provider.model, "retry": user_text is None})
+        conv = self.h.prepare_conversation(self.cid, self.provider)
+        if user_text is None:
+            history = store.get_messages(self.cid)
+            if history and history[-1].role == "assistant":
+                # A history that ends on the assistant's own words cannot be continued as is.
+                self._add_notice(conv, "The previous attempt at the user's last request did not finish. "
+                                       "Continue working on that request.")
+            return
+        store.add_message(self.cid, Message(role="user", content=user_text, run_id=self.id, epoch=conv["epoch"]))
+        store.add_seen_urls(self.cid, extract_urls(user_text))
+        if conv["title"] == "New chat":
+            title = " ".join(display_text(user_text).split())[:60] or "New chat"
+            store.update_conversation(self.cid, title=title)
+            self.emit({"type": "title", "title": title})
+
+    async def execute(self) -> None:
         status, reason = "failed", ""
         try:
-            self.emit({"type": "run_started", "run_id": self.id, "conversation_id": self.cid,
-                       "provider": self.provider.name, "model": self.provider.model})
-            conv = self.h.prepare_conversation(self.cid, self.provider)
-            store.add_message(self.cid, Message(role="user", content=user_text, run_id=self.id, epoch=conv["epoch"]))
-            store.add_seen_urls(self.cid, extract_urls(user_text))
-            if conv["title"] == "New chat":
-                title = " ".join(user_text.split())[:60] or "New chat"
-                store.update_conversation(self.cid, title=title)
-                self.emit({"type": "title", "title": title})
             status, reason = await self._loop()
         except asyncio.CancelledError:
-            if self.cancel_requested:
-                status, reason = "cancelled", "stopped by the user"
-            else:
-                status, reason = "interrupted", "the application was shutting down"
+            status, reason = self._cancel_outcome()
             self._finalize_partial("cancelled")
         except ProviderError as exc:
             status, reason = "failed", self.h.redactor.redact(str(exc))
@@ -164,13 +176,30 @@ class Run:
             status, reason = "failed", f"internal error: {type(exc).__name__}: {self.h.redactor.redact(str(exc))}"
             self._finalize_partial("failed")
         finally:
-            self.status, self.reason = status, reason
-            changes = self.h.checkpoints.changes(self.id)
-            store.update_run(self.id, status=status, reason=reason, finished_at=time.time())
-            self.finished = True
-            self.h.active.pop(self.cid, None)
-            self.emit({"type": "run_finished", "status": status, "reason": reason, "run_id": self.id,
-                       "files_changed": sorted({c["path"] for c in changes})})
+            self._finish(status, reason)
+
+    def _cancel_outcome(self) -> tuple[str, str]:
+        if self.cancel_requested:
+            return "cancelled", "stopped by the user"
+        return "interrupted", "the application was shutting down"
+
+    def _finish(self, status: str, reason: str) -> None:
+        """Close the run exactly once and tell subscribers."""
+        if self.finished:
+            return
+        self.status, self.reason = status, reason
+        changes = self.h.checkpoints.changes(self.id)
+        self.h.store.update_run(self.id, status=status, reason=reason, finished_at=time.time())
+        self.finished = True
+        self.h.active.pop(self.cid, None)
+        self.emit({"type": "run_finished", "status": status, "reason": reason, "run_id": self.id,
+                   "files_changed": sorted({c["path"] for c in changes})})
+
+    def task_done(self, task: asyncio.Task) -> None:
+        """A task cancelled before its first step never runs ``execute`` at
+        all (so no ``finally``); close the run here instead."""
+        if not self.finished:
+            self._finish(*self._cancel_outcome())
 
     def _finalize_partial(self, why: str) -> None:
         """Leave a consistent history after an abort (sync: safe while cancelling)."""
@@ -681,28 +710,37 @@ class Harness:
         self.store.update_conversation(cid, system_prompt=system, prompt_key=key, epoch=epoch)
         return self.store.get_conversation(cid)  # type: ignore[return-value]
 
-    def start_run(self, cid: str, text: str) -> Run:
+    def start_run(self, cid: str, text: str, *, retry: bool = False) -> Run:
+        """Start working on a new user message, or retry the last one."""
         text = (text or "").strip()
-        if not text:
+        if not retry and not text:
             raise HarnessError("message is empty")
         if self.store.get_conversation(cid) is None:
             raise HarnessError("conversation not found", 404)
         if cid in self.active:
             raise HarnessError("this conversation is already working on a request", 409)
+        if retry and not any(r["role"] == "user" and r["kind"] != "notice" for r in self.store.message_rows(cid)):
+            raise HarnessError("there is no earlier request to retry")
         try:
             provider = self.provider()
         except ProviderError as exc:
             raise HarnessError(str(exc), 503) from exc
         budget = provider.cfg.context_window - provider.cfg.max_output_tokens
-        if estimate_tokens(text) > budget * 0.6:
+        if not retry and estimate_tokens(text) > budget * 0.6:
             raise HarnessError(f"the message is too long for this model's context window "
                                f"(about {estimate_tokens(text)} of {provider.cfg.context_window} tokens). "
                                f"Save long material to a file in the workspace or import it as a document.", 413)
         run_id = self.store.create_run(cid, provider.name, provider.model)
         run = Run(self, cid, run_id, provider)
+        try:
+            run.begin(None if retry else text)
+        except Exception as exc:
+            self.store.update_run(run_id, status="failed", reason=f"could not start: {exc}", finished_at=time.time())
+            raise
         self.runs[run_id] = run
         self.active[cid] = run
-        run.task = asyncio.get_running_loop().create_task(run.execute(text), name=f"run-{run_id}")
+        run.task = asyncio.get_running_loop().create_task(run.execute(), name=f"run-{run_id}")
+        run.task.add_done_callback(run.task_done)
         if len(self.runs) > 200:  # keep memory bounded; finished runs live in the database
             for old_id in [rid for rid, r in self.runs.items() if r.finished][:100]:
                 self.runs.pop(old_id, None)

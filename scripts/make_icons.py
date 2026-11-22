@@ -9,7 +9,6 @@ The artwork is expected to be the mark on a flat background. The script finds
 the mark, centres it in a square of the same background colour and writes
 rounded-corner tiles:
 
-    feura/web/icon.png      256 px  (side rail and welcome screen)
     feura/web/favicon.png    64 px  (browser tab)
     docs/logo.png           512 px  (README)
 """
@@ -55,8 +54,7 @@ def rounded(tile: Image.Image, size: int) -> Image.Image:
 def main() -> None:
     source = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "logo-original.jpg"
     tile = square_tile(source)
-    for path, size in ((ROOT / "feura" / "web" / "icon.png", 256),
-                       (ROOT / "feura" / "web" / "favicon.png", 64),
+    for path, size in ((ROOT / "feura" / "web" / "favicon.png", 64),
                        (ROOT / "docs" / "logo.png", 512)):
         rounded(tile, size).save(path, optimize=True)
         print(f"wrote {path.relative_to(ROOT)} ({size}px)")
