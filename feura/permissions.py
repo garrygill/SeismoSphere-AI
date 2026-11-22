@@ -87,6 +87,13 @@ class PermissionEngine:
         self.platform = platform or os.name            # "nt" or "posix"
         self.workspace = Path(os.path.realpath(workspace))
         self.home = Path(os.path.realpath(home))
+        # Both spellings of the data folder, for matching command text. On Windows
+        # a packaged parent app can redirect %LOCALAPPDATA%, so realpath differs
+        # from the path a user (or the model) would type.
+        self._home_spellings = {
+            s for s in (str(Path(os.path.abspath(home))), str(self.home))
+            if s
+        }
         self.app_dir = Path(os.path.realpath(Path(__file__).parent))
         self.readonly = config.permissions.mode == "readonly"
         self.control_port = config.server.port
@@ -227,9 +234,9 @@ class PermissionEngine:
 
     def _touches_control_plane(self, command: str) -> bool:
         lowered = command.lower().replace("\\", "/")
-        home = str(self.home).lower().replace("\\", "/")
-        if home and home in lowered:
-            return True
+        for spelling in self._home_spellings:
+            if spelling.lower().replace("\\", "/") in lowered:
+                return True
         port = str(self.control_port)
         return bool(re.search(rf"(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):{port}\b", lowered))
 
