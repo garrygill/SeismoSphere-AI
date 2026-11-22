@@ -25,6 +25,7 @@ except ImportError:  # pragma: no cover
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 LATE_AFTER = 120.0   # seconds past due before a run counts as missed
+REMIND = "@remind "  # a schedule whose instruction starts with this only notifies; no model runs
 
 
 def zone(name: str):
@@ -38,6 +39,11 @@ def zone(name: str):
 
 
 def normalise(rule: dict) -> dict:
+    if rule.get("every") == "once":
+        from datetime import date
+        hour, _, minute = str(rule.get("time", "09:00")).partition(":")
+        return {"every": "once", "date": date.fromisoformat(str(rule.get("date", ""))[:10]).isoformat(),
+                "time": f"{max(0, min(int(hour or 0), 23)):02d}:{max(0, min(int(minute or 0), 59)):02d}"}
     every = rule.get("every") if rule.get("every") in ("day", "week", "weekdays") else "week"
     weekday = rule.get("weekday", 4)
     if isinstance(weekday, str):
@@ -52,6 +58,12 @@ def next_run(rule: dict, tz_name: str, after: float) -> float:
     rule = normalise(rule)
     tz = zone(tz_name)
     hour, minute = (int(part) for part in rule["time"].split(":"))
+    if rule["every"] == "once":
+        year, month, day = (int(part) for part in rule["date"].split("-"))
+        instant = datetime(year, month, day, hour, minute, tzinfo=tz).astimezone(timezone.utc).timestamp()
+        if instant > after + 0.5:
+            return instant
+        raise ValueError("that time has already passed")
     start = datetime.fromtimestamp(after, tz)
     for offset in range(0, 15):
         day = (start + timedelta(days=offset)).date()
@@ -73,6 +85,9 @@ def describe(rule: dict) -> str:
     rule = normalise(rule)
     hour, minute = (int(part) for part in rule["time"].split(":"))
     clock = f"{(hour % 12) or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+    if rule["every"] == "once":
+        from datetime import date
+        return f"Once on {date.fromisoformat(rule['date']).strftime('%a %d %b').replace(' 0', ' ')} at {clock}"
     when = {"day": "Every day", "weekdays": "Every weekday", "week": f"Every {WEEKDAYS[rule['weekday']]}"}[rule["every"]]
     return f"{when} at {clock}"
 
@@ -93,6 +108,8 @@ def get(store: Store, schedule_id: str) -> dict | None:
     if row:
         row["rule"] = json.loads(row["rule"])
         row["text"] = describe(row["rule"])
+        row["reminder"] = row["instruction"].startswith(REMIND)
+        row["what"] = row["instruction"][len(REMIND):] if row["reminder"] else row["instruction"]
     return row
 
 
@@ -116,7 +133,7 @@ def update(store: Store, schedule_id: str, **changes) -> dict | None:
             fields[key] = changes[key]
     if "status" in changes and changes["status"] in ("active", "paused"):
         fields["status"] = changes["status"]
-        if changes["status"] == "active":     # resuming never fires for the time it was paused
+        if changes["status"] == "active" and rule["every"] != "once":     # resuming never fires for the time it was paused
             fields["next_run_at"] = next_run(rule, tz_name, time.time())
     store.update("schedules", schedule_id, **fields)
     return get(store, schedule_id)
@@ -140,6 +157,11 @@ def claim(store: Store, schedule: dict, now: float | None = None) -> str:
     fire the same occurrence.
     """
     now = now or time.time()
+    if schedule["rule"]["every"] == "once":
+        # A one-time occurrence is used up by whoever takes it: the row itself is the claim.
+        taken = store.execute("DELETE FROM schedules WHERE id=? AND next_run_at=? AND status='active'",
+                              (schedule["id"], schedule["next_run_at"])).rowcount
+        return "run" if taken == 1 else ""
     upcoming = next_run(schedule["rule"], schedule["timezone"], now)
     late = now - schedule["next_run_at"] > LATE_AFTER
     action = "skip" if late and schedule["missed"] == "skip" else "run"

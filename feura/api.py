@@ -669,6 +669,8 @@ def extra_routes(harness: Harness, api, body, error, token: str, hosts: set[str]
         for key in ("timezone", "notify", "appearance", "execution"):
             if key in data:
                 prefs[key] = str(data[key])[:80]
+        if "hidden_ideas" in data:
+            prefs["hidden_ideas"] = [str(item)[:40] for item in list(data["hidden_ideas"])[:60]]
         if "theme" in data:
             if data["theme"] not in ("auto", "day", "evening", "night"):
                 return error("theme must be auto, day, evening or night")

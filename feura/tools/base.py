@@ -71,6 +71,10 @@ class ToolContext:
     ask: Callable | None = None     # coroutine: put a question to the user and wait for the answer
 
 
+# Dropped from the schema the model sees, to keep the prompt small for local models.
+_SCHEMA_NOISE = {"title", "maxLength", "minLength", "maxItems", "minItems", "default", "additionalProperties"}
+
+
 def clean_schema(model: type[BaseModel]) -> dict:
     """Pydantic JSON schema, flattened into the plain form models expect."""
     schema = model.model_json_schema()
@@ -82,8 +86,8 @@ def clean_schema(model: type[BaseModel]) -> dict:
                 return walk(dict(defs[node["$ref"].split("/")[-1]]))
             out = {}
             for key, value in node.items():
-                if key == "title" and not in_properties:
-                    continue
+                if key in _SCHEMA_NOISE and not in_properties:
+                    continue                     # limits are enforced when the call is validated; the model need not read them
                 out[key] = walk(value, in_properties=(key == "properties" and not in_properties))
             return out
         if isinstance(node, list):

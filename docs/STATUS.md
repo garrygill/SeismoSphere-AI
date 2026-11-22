@@ -50,6 +50,9 @@ no build step. One process, one user, bound to loopback.
 | Proactive Mode | A Helper with a standing agreement watches a folder in the Feura workspace. Starts off; "Activate Helper" is the only thing that creates its permission; Try on one item; deduplicated events; grouped rapid edits; undo; "Why did Feura do this?"; Pause all Helpers | Tested path + UI |
 | History | Real tasks with state and last result; search; filters for running, waiting, completed | UI + tested path |
 | Settings | Connected tools and accounts, devices, cloud execution, active permissions, Helpers and schedules, notifications, appearance | UI |
+| Inbox | Read-only IMAP adapter (Gmail and iCloud by app password; Outlook described as usually needing Microsoft sign-in). Sorting into four groups by a rule or by the model (fenced, one permitted result, validated). One exact summary line, optional morning line, Draft a reply, Sum up, Add to calendar (.ics), Remind me, Move, Done. Email files can be added by hand | Tested path + UI. **No real mailbox was used.** OAuth sign-in with Google/Microsoft is not built |
+| Reminders | One-time reminders from the writing line (`set_reminder`) or an inbox row. Fire once as a notification, no model involved. Optional desktop notifications while a tab is open | Tested path + UI |
+| Ideas | Four groups on Home; "For you" is built from real state (inbox, waiting tasks, reminders, open checklist items); hide and replace, remembered on the server | UI + tested path |
 | Themes | Day (the original page), Evening (golden sun scene), Night; Automatic follows the clock (6:00 / 17:00 / 20:00). Saved on the server | UI + tested path. The hours are fixed: there is no location, so no real sunset time |
 
 ## What is not there
@@ -67,7 +70,11 @@ no build step. One process, one user, bound to loopback.
 - **Notifications are in the app only** (Settings › Notifications). No email, push or phone notifications.
 - **Single user.** One person, one session key. "Bound to the right account" for a share received before
   sign-in means bound to the browser that shared it, by cookie.
-- **Images** can be shared and previewed, but no model path for reading images was verified.
+- **Images** can be shared and previewed, but no model path for reading images was verified. So "send a photo of a
+  document" or "turn a screenshot into an event" is not offered.
+- **No calendar account.** A deadline can be downloaded as a calendar entry; nothing is written to a calendar.
+- **Mail sign-in with Google or Microsoft** needs an application registered with them (a client ID). Until then the
+  inbox works with app passwords where the provider allows them.
 - **Spending limits** do not apply: nothing here can pay for anything. Limits are time, action counts and rate.
 - Still true from before: no real local model and no Windows run were possible in the build environment.
 
@@ -87,6 +94,8 @@ contains this file.
   and pasted link, preview, cancel; Proactive Mode activate, matching file, unrelated file, duplicate, pause
   all, undo, turn off; phone, keyboard only, reduced motion).
 
+- `tests/browser/inbox_test.js`: 25 checks (ideas, inbox sorting from email files, follow-up actions, reminders,
+  plan my day, honest connection states, phone).
 - `tests/browser/theme_test.js`: 21 checks (automatic choice by hour, measured contrast per theme, saving, another
   browser, phone, reduced motion).
 

@@ -359,6 +359,7 @@ input.wide { width: min(100%, 26rem); }
 .pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; padding: .35rem 0; }
 .pair-label { color: var(--muted); min-width: 9.5rem; font-size: .95rem; }
 .pair input[type=text], .pair input[type=password] { flex: 1; min-width: 10rem; }
+.pair input.tiny { flex: none; min-width: 0; }
 .limits { line-height: 2; }
 .schedule-sentence { line-height: 2.2; margin: .6rem 0 .3rem !important; max-width: none !important; }
 .schedule-sentence select, .schedule-sentence input { font-size: 1.05rem; vertical-align: baseline; }
@@ -387,6 +388,18 @@ input.wide { width: min(100%, 26rem); }
 .needs-you .row-title::before { content: "●"; margin-right: .5rem; font-size: .7em; vertical-align: .15em; }
 .has-dot::after { content: ""; display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; background: var(--ink); margin-left: .3rem; vertical-align: .55em; }
 .settings-section .rows { margin-bottom: .6rem; }
+
+#ideas { margin-top: clamp(2.5rem, 9vh, 5rem); }
+#recent + #ideas { margin-top: clamp(2.2rem, 7vh, 4rem); }
+#ideaList .plain-button { margin-top: .8rem; }
+.inbox-line { margin: .9rem 0 .2rem !important; max-width: none !important; }
+.inbox-group { display: flex; align-items: baseline; gap: .7rem; }
+.count-badge { color: var(--muted); font-weight: 400; font-size: 1rem; }
+#inboxBody .rows.tall li { column-gap: 1.2rem; row-gap: .1rem; }
+#inboxBody .source { margin: .1rem 0 .2rem; flex-basis: 100%; }
+#inboxBody .source select { margin-top: .4rem; }
+#inboxBody a.row-action { color: inherit; text-decoration: none; }
+#inboxBody a.row-action:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 dialog#preview { border: 1.6px solid var(--ink); border-radius: 10px; padding: 1.3rem 1.4rem; width: min(44rem, calc(100vw - 2rem)); max-height: 86vh; color: var(--ink); background: var(--paper); }
 dialog#preview::backdrop { background: var(--backdrop); }

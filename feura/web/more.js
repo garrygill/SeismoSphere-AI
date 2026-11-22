@@ -520,7 +520,7 @@ function helperLine(helper) {
 
 function scheduleRow(schedule, after) {
   const row = el("li");
-  const title = el("span", "row-title", `${schedule.text}: ${schedule.instruction}`);
+  const title = el("span", "row-title", `${schedule.text}: ${schedule.what || schedule.instruction}`);
   const state_ = schedule.status === "paused" ? "Paused. It will not run." : `Next run ${when(schedule.next_run_at, schedule.timezone)} (${schedule.timezone})`;
   title.append(el("small", "", state_ + (schedule.last_outcome ? ` · Last time: ${schedule.last_outcome}` : "")));
   const toggle = button(schedule.status === "paused" ? "Resume" : "Pause", "row-action", async () => {
@@ -1136,7 +1136,7 @@ async function loadSettings() {
     const [accounts, devices, permissions, helpers, schedules, notes, prefs] = await Promise.all([
       api("/api/integrations"), api("/api/devices"), api("/api/permissions"), api("/api/helpers"), api("/api/schedules"),
       api("/api/notifications"), api("/api/preferences")]);
-    data = { accounts, devices, permissions, helpers, schedules, notes, prefs };
+    data = { accounts, devices, permissions, helpers, schedules, notes, prefs, inbox: await api("/api/inbox") };
   } catch (err) { root.replaceChildren(el("p", "problem", err.message)); return; }
   root.replaceChildren();
 
@@ -1160,6 +1160,13 @@ async function loadSettings() {
     row.append(title);
     accountList.append(row);
   }
+  const inboxRow = el("li");
+  const inboxTitle = el("span", "row-title", "Inbox (read only)");
+  inboxTitle.append(el("small", "", data.inbox.mailbox ? `${data.inbox.mailbox.address} · ${data.inbox.mailbox.state}` : "Not connected. You can still add email files by hand."));
+  const openIt = actionButton("Open");
+  openIt.addEventListener("click", openInbox);
+  inboxRow.append(inboxTitle, openIt);
+  accountList.append(inboxRow);
   connected.append(accountList);
   const mailPanel = el("div", "panel");
   connected.append(button("Connect an email account", "plain-button", () => {
@@ -1245,7 +1252,16 @@ async function loadSettings() {
 
   // Notifications
   const notes = settingsSection(root, "Notifications",
-    "Feura lists what needs you and what Helpers reported here. Email and phone notifications are not set up in this build.");
+    "Feura lists what needs you, reminders and what Helpers reported here. Email and phone notifications are not set up in this build.");
+  if (window.Notification) {
+    const allowed = Notification.permission === "granted";
+    const desk = button(allowed ? "Desktop notifications are on while Feura is open" : "Show desktop notifications while Feura is open", "plain-button", async () => {
+      const answer = await Notification.requestPermission();
+      flag(desk, answer === "granted" ? "On. They appear only while Feura is open in a browser tab." : "Your browser did not allow notifications for this page.");
+    });
+    desk.disabled = allowed;
+    notes.append(desk);
+  }
   const noteList = el("ul", "rows tall");
   for (const note of data.notes.notifications.slice(0, 12)) {
     const row = el("li");
@@ -1289,6 +1305,8 @@ async function applyPreferences() {
   try {
     const prefs = await api("/api/preferences");
     document.documentElement.dataset.size = prefs.appearance || "standard";
+    // Reminders and the morning line are worked out in the user's own time zone.
+    if (!prefs.timezone) api("/api/preferences", { method: "PUT", body: { timezone: zones().mine } }).catch(() => {});
     // The saved choice wins over what this browser remembered (it may have been changed elsewhere).
     if (prefs.theme && prefs.theme !== window.feuraTheme.choice()) window.feuraTheme.set(prefs.theme);
   } catch (_) { /* defaults */ }
@@ -1297,7 +1315,7 @@ async function applyPreferences() {
 // ---- Give to Feura ---------------------------------------------------------------------------------------------------
 
 // Start a task from something that was shared: "Handle [Proposal review.eml]."
-async function showGive(share) {
+async function showGive(share, lead) {
   detach();
   state.convId = null;
   state.give = share;
@@ -1306,7 +1324,8 @@ async function showGive(share) {
   placeComposer("home");
   showView("home");
   $("recent").hidden = true;
-  field.replaceChildren(document.createTextNode("Handle "), composerChip({ path: share.id, name: share.title, type: "share" }),
+  $("ideas").hidden = true;
+  field.replaceChildren(document.createTextNode(lead || "Handle "), composerChip({ path: share.id, name: share.title, type: "share" }),
     document.createTextNode("."));
   const range = document.createRange();
   range.selectNodeContents(field);
@@ -1363,6 +1382,286 @@ async function previewShare(id, anchor) {
     body.append(link);
   }
 }
+
+// ---- Inbox: what needs you, what has a date, what is about money, what can wait ---------------------------
+
+async function openInbox() {
+  if (state.view === "chat" || state.view === "home") detach();
+  showView("inbox");
+  const view = $("inboxBody");
+  let data;
+  try { data = await api("/api/inbox"); } catch (err) { view.replaceChildren(el("p", "problem", err.message)); return; }
+  renderInbox(data);
+}
+
+function renderInbox(data) {
+  const view = $("inboxBody");
+  view.replaceChildren();
+  window.clearTimeout(state.inboxTimer);
+  const again = async (request) => { const next = await request; renderInbox(next.inbox || next); };
+  view.append(el("p", "sentence inbox-line", data.line || "Nothing has been sorted yet."));
+  const status = el("p", "quiet");
+  const box = data.mailbox;
+  status.textContent = (box ? `Reading ${box.address}, read only. ${box.connected ? "" : box.state + ". "}` : "No mailbox is connected. ")
+    + (data.checked_at ? `Last checked ${clock(data.checked_at)}. ` : "")
+    + (data.waiting ? `Sorting ${data.waiting} more… ` : "")
+    + (data.unsorted ? `${data.unsorted} could not be sorted and are listed under Can wait. ` : "")
+    + (data.problem ? `Problem: ${data.problem}.` : "");
+  view.append(status);
+
+  const tools = el("div", "buttons");
+  if (box) tools.append(button("Check now", "plain-button", () => again(api("/api/inbox/check", { method: "POST", body: {} }))));
+  const files = el("input"); files.type = "file"; files.multiple = true; files.accept = ".eml,message/rfc822"; files.hidden = true;
+  files.addEventListener("change", async () => {
+    let added = 0;
+    for (const file of [...files.files]) {
+      try { added += (await api(`/api/inbox/files?name=${encodeURIComponent(file.name)}`, { method: "POST", raw: file })).added ? 1 : 0; }
+      catch (err) { flag(tools, `${file.name}: ${err.message}`); }
+    }
+    announce(`${added} email${added === 1 ? "" : "s"} added`);
+    files.value = "";
+    again(api("/api/inbox/check", { method: "POST", body: {} }));
+  });
+  tools.append(button("Add email files", "plain-button", () => files.click()), files);
+  if (box && box.connected) {
+    tools.append(button(data.enabled ? "Stop checking by itself" : "Check by itself and tell me each morning", "plain-button",
+      () => again(api("/api/inbox/settings", { method: "POST", body: { enabled: !data.enabled } }))));
+    if (data.enabled) {
+      const time = el("input"); time.type = "time"; time.value = data.brief_time; time.setAttribute("aria-label", "Time of the morning line");
+      time.addEventListener("change", () => api("/api/inbox/settings", { method: "POST", body: { brief_time: time.value } }).catch((err) => flag(time, err.message)));
+      tools.append(labelled("Morning line at", time));
+    }
+    tools.append(button("Disconnect", "plain-button minor", async () => {
+      if (!window.confirm("Disconnect this mailbox? Emails already sorted stay here.")) return;
+      await api("/api/inbox/mailbox", { method: "DELETE" });
+      openInbox();
+    }));
+  }
+  view.append(tools);
+  if (!box) view.append(mailboxForm(data.presets));
+
+  for (const group of data.groups) {
+    const head = el("h2", "section-title inbox-group", group.label);
+    head.append(el("span", "count-badge", String(group.count)));
+    view.append(head);
+    if (!group.items.length) { view.append(el("p", "quiet", "Nothing.")); continue; }
+    const list = el("ul", "rows tall");
+    group.items.forEach((item) => list.append(inboxRow(item, again)));
+    view.append(list);
+  }
+  view.append(el("p", "quiet", "Feura only reads your mail. It never marks, moves, deletes or sends anything here. A reply is always a draft you send yourself."));
+  if (data.waiting && state.view === "inbox") {
+    state.inboxTimer = window.setTimeout(async () => { if (state.view === "inbox") { try { renderInbox(await api("/api/inbox")); } catch (_) { /* next time */ } } }, 2000);
+  }
+}
+
+function inboxRow(item, again) {
+  const row = el("li");
+  const title = el("span", "row-title", item.summary || item.subject);
+  const facts = [item.sender.replace(/<.*>/, "").trim() || item.sender, item.subject, item.amount,
+    item.due ? `due ${new Date(item.due + "T12:00:00").toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" })}` : "",
+    item.status === "unsorted" ? "not sorted" : ""].filter(Boolean);
+  title.append(el("small", "", facts.join(" · ")));
+  row.append(title);
+  const give = (lead) => async () => {
+    const data = await api(`/api/inbox/items/${item.id}/share`, { method: "POST", body: {} });
+    await showGive(data.share, lead);
+  };
+  if (item.category !== "wait") row.append(button(item.category === "money" ? "Draft the email" : "Draft a reply", "row-action", give("Draft a reply to ")));
+  if (item.thread_size > 2) row.append(button("Sum up", "row-action", give("Sum up what was decided and what is still open in ")));
+  if (item.due) {
+    const link = el("a", "row-action", "Add to calendar");
+    link.href = `/api/inbox/items/${item.id}/event.ics`;
+    link.setAttribute("download", "");
+    row.append(link);
+    row.append(button("Remind me", "row-action", async () => {
+      const day = new Date(item.due + "T09:00:00");
+      day.setDate(day.getDate() - 1);
+      const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+      const data = await api(`/api/inbox/items/${item.id}/remind`, { method: "POST", body: { date: iso, time: "09:00" } });
+      flag(row.lastChild, `Reminder set: ${data.schedule.text}.`);
+      announce(`Reminder set: ${data.schedule.text}`);
+    }));
+  }
+  row.append(button("Done", "row-action minor", () => again(api(`/api/inbox/items/${item.id}`, { method: "PATCH", body: { status: "done" } }))));
+  const more = el("details", "source");
+  more.append(el("summary", "", "Why it is here"));
+  if (item.quote) more.append(el("blockquote", "quote", item.quote));
+  more.append(el("p", "quiet", { rule: "Sorted by a rule: mailing-list mail with nothing about money, dates or signing.", model: "Sorted by the model from the email's text.",
+    you: "You put it here." }[item.sorted_by] || "Not sorted; shown here so it is not lost."));
+  const move = choice([["", "Move to…"], ["today", "Needs you today"], ["deadline", "Deadlines"], ["money", "Money"], ["wait", "Can wait"]], "");
+  move.setAttribute("aria-label", `Move “${item.summary || item.subject}” to another group`);
+  move.addEventListener("change", () => { if (move.value) again(api(`/api/inbox/items/${item.id}`, { method: "PATCH", body: { category: move.value } })); });
+  more.append(move);
+  row.append(more);
+  return row;
+}
+
+function mailboxForm(presets) {
+  const form = el("form", "sheet");
+  const kind = choice(Object.entries(presets).map(([key, preset]) => [key, preset.name]), "gmail");
+  const note = el("p", "quiet");
+  const address = textInput("", "you@example.com");
+  const host = textInput(presets.gmail.host, "imap.example.com");
+  const port = textInput(String(presets.gmail.port), "", "tiny");
+  const user = textInput("", "same as the address if left empty");
+  const password = el("input"); password.type = "password"; password.autocomplete = "off";
+  const fill = () => { const p = presets[kind.value]; host.value = p.host; port.value = String(p.port); note.textContent = p.note; };
+  kind.addEventListener("change", fill);
+  fill();
+  const go = button("Connect", "send");
+  go.type = "submit";
+  const buttons = el("div", "buttons");
+  buttons.append(go);
+  form.append(el("h3", "", "Connect a mailbox to read"),
+    el("p", "quiet", "Feura signs in with an app password and only reads. The password stays in this computer's feura data folder and is never given to the model."),
+    labelled("Mail service", kind), note, labelled("Email address", address), labelled("Mail server (IMAP)", host), labelled("Port", port),
+    labelled("User name", user), labelled("App password", password), buttons);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await api("/api/inbox/mailbox", { method: "POST", body: { address: address.value, host: host.value, port: Number(port.value) || 993,
+        username: user.value, password: password.value } });
+      announce("Mailbox connected");
+      openInbox();
+    } catch (err) { flag(go, err.message); }
+  });
+  return form;
+}
+
+// ---- ideas on the home screen ---------------------------------------------------------------------------------
+
+const IDEAS = {
+  start: [
+    { id: "inbox", title: "Sort my inbox", small: "What needs you today, what has a date, what can wait.", open: "inbox" },
+    { id: "notes", title: "Turn notes into a checklist", small: "Attach the notes. You get a list you can tick off.", text: "Turn these notes into a checklist: " },
+    { id: "memory", title: "Bring over what another assistant knows", small: "Attach an export or paste your notes. Feura keeps what matters.",
+      text: "Go through this and remember the lasting facts about me and how I like things done: " },
+    { id: "thought", title: "Save a thought for later", small: "Say it once. Feura reminds you when you choose.", text: "Remind me tomorrow at 9:00 to " },
+    { id: "write", title: "Write something and refine it", small: "A letter, an update, a plan. Compare each edit before you accept it.", text: "Write " },
+  ],
+  day: [
+    { id: "plan", title: "Plan my day", small: "Your inbox, reminders and open checklists in one clear order.", text: "Plan my day from my inbox, reminders and open checklists." },
+    { id: "file", title: "File a document", small: "Attach it. Feura keeps a summary and remembers its dates.",
+      text: "File this document: save a short summary, and remind me a week before any deadline in it: " },
+    { id: "thread", title: "Sum up a long thread", small: "What was decided and what is still open.", text: "Sum up what was decided and what is still open in " },
+    { id: "follow", title: "Have a Helper follow up", small: "It checks what is still open and tells you.", text: "Create a Helper that checks which of my checklist items are still open and lists them." },
+    { id: "prepare", title: "Get ready for a conversation", small: "Attach the emails or notes. You get the points to raise.", text: "Help me prepare for a conversation. From this, list what was agreed, what is open and what I should ask: " },
+  ],
+  decide: [
+    { id: "compare", title: "Compare my options", small: "Say what matters to you. Feura puts them side by side.", text: "Compare these options in a table. What matters to me: " },
+    { id: "price", title: "Watch a price", small: "Name the item and your limit. A Helper checks it on a schedule.", web: true,
+      text: "Create a Helper that checks the price of (item) at (web page) and tells me when it is under (amount)." },
+    { id: "quote", title: "Check a quote", small: "Attach the quote. Feura says what looks fair and what to ask.", text: "Check this quote. Tell me what looks fair, what looks high and what to ask: " },
+    { id: "best", title: "Find the best one to buy", small: "Reviews and prices compared, with sources.", web: true,
+      text: "Find the best (thing) for me. Compare three options in a table with prices and sources. I care about: " },
+    { id: "decide", title: "Think a decision through", small: "The options, what each costs you, and what would change the answer.", text: "Help me decide: " },
+  ],
+};
+const IDEA_GROUPS = [["you", "For you"], ["start", "Start here"], ["day", "Your day"], ["decide", "Research and decisions"]];
+
+function useIdea(idea) {
+  if (idea.open === "inbox") { openInbox(); return; }
+  field.replaceChildren(document.createTextNode(idea.text));
+  const range = document.createRange();
+  range.selectNodeContents(field);
+  range.collapse(false);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  state.savedRange = range.cloneRange();
+  field.focus({ preventScroll: true });
+  composer.scrollIntoView({ block: "center" });
+  composerNote("Finish the sentence, attach what it needs, then press Send.");
+  announce(`${idea.title}: the sentence is on the writing line`);
+}
+
+async function loadIdeas(group, fresh) {
+  const box = $("ideas");
+  const list = $("ideaList");
+  let home = { for_you: [], hidden_ideas: [] };
+  try { home = await api("/api/home"); } catch (_) { /* ideas still work without it */ }
+  state.hiddenIdeas = new Set(home.hidden_ideas || []);
+  if (group) state.ideaGroup = group;
+  else if (fresh || !state.ideaGroup) {
+    // Coming home: what needs you comes first; otherwise stay on the group you last looked at.
+    state.ideaGroup = home.for_you.length ? "you" : (state.ideaGroup && state.ideaGroup !== "you" ? state.ideaGroup : "start");
+  }
+  box.hidden = false;
+  const tabs = $("ideaTabs");
+  tabs.replaceChildren();
+  for (const [key, label] of IDEA_GROUPS) {
+    const tab = el("button", "", label);
+    tab.type = "button";
+    tab.setAttribute("aria-pressed", String(key === state.ideaGroup));
+    tab.addEventListener("click", () => loadIdeas(key));
+    tabs.append(tab);
+  }
+  list.replaceChildren();
+  if (state.ideaGroup === "you") {
+    if (!home.for_you.length) list.append(el("p", "quiet", "Nothing needs you right now. Things that do will be listed here."));
+    for (const item of home.for_you) {
+      const row = el("li");
+      const title = el("span", "row-title", item.text);
+      if (item.small) title.append(el("small", "", item.small));
+      row.append(title);
+      const go = (label, handler) => { const open = actionButton(label); open.addEventListener("click", handler); row.append(open); };
+      if (item.kind === "inbox") go("Open", openInbox);
+      if (item.kind === "task" || item.kind === "checklist") go(item.kind === "task" ? "Open" : "Continue", () => openConversation(item.id));
+      if (item.kind === "note") {
+        if (item.conversation_id) go("Open", () => openConversation(item.conversation_id));
+        row.append(button("Got it", "row-action minor", async () => { await api(`/api/notifications/${item.id}/read`, { method: "POST", body: {} }); loadIdeas("you"); }));
+      }
+      list.append(row);
+    }
+    return;
+  }
+  const pool = IDEAS[state.ideaGroup].filter((idea) => !state.hiddenIdeas.has(idea.id));
+  const webOff = state.status && state.status.web && !state.status.web.enabled;
+  for (const idea of pool.slice(0, 3)) {
+    const row = el("li");
+    const title = el("span", "row-title", idea.title);
+    title.append(el("small", "", idea.small + (idea.web && webOff ? " Needs web access, which is off in your settings." : "")));
+    const use = actionButton(idea.open ? "Open" : "Use");
+    use.setAttribute("aria-label", `${idea.title}: put it on the writing line`);
+    use.addEventListener("click", () => useIdea(idea));
+    const hide = button("Hide", "row-action minor", async () => {
+      state.hiddenIdeas.add(idea.id);
+      await api("/api/preferences", { method: "PUT", body: { hidden_ideas: [...state.hiddenIdeas] } });
+      announce(pool.length > 3 ? "Hidden. Another idea took its place." : "Hidden.");
+      loadIdeas(state.ideaGroup);
+    });
+    hide.setAttribute("aria-label", `Hide the idea ${idea.title}`);
+    row.append(title, use, hide);
+    list.append(row);
+  }
+  const hiddenHere = IDEAS[state.ideaGroup].filter((idea) => state.hiddenIdeas.has(idea.id)).map((idea) => idea.id);
+  if (!pool.length) list.append(el("p", "quiet", "You have hidden every idea here."));
+  if (hiddenHere.length) {
+    list.append(button("Show hidden ideas again", "plain-button minor", async () => {
+      hiddenHere.forEach((id) => state.hiddenIdeas.delete(id));
+      await api("/api/preferences", { method: "PUT", body: { hidden_ideas: [...state.hiddenIdeas] } });
+      loadIdeas(state.ideaGroup);
+    }));
+  }
+}
+
+// ---- reminders reach you while Feura is open ---------------------------------------------------------------------
+
+async function watchNotifications() {
+  try {
+    const data = await api("/api/notifications");
+    const newest = data.notifications.length ? data.notifications[0].id : 0;
+    if (state.lastNote !== undefined && window.Notification && Notification.permission === "granted") {
+      data.notifications.filter((n) => n.id > state.lastNote && !n.read_at && ["reminder", "brief", "needs_you"].includes(n.kind))
+        .reverse().forEach((n) => { try { new Notification("feura", { body: n.text, tag: `feura-${n.id}` }); } catch (_) { /* not available */ } });
+    }
+    if (state.lastNote !== undefined && newest > state.lastNote && state.view === "home") loadIdeas();
+    state.lastNote = newest;
+  } catch (_) { /* offline for a moment */ }
+}
+window.setInterval(watchNotifications, 30000);
+watchNotifications();
 
 // ---- wiring for the screens in this file ---------------------------------------------------------------------------------
 

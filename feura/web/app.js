@@ -1029,7 +1029,7 @@ function settle(turn, run, live) {
 
 const VIEWS = { home: "viewHome", chat: "viewChat", history: "viewHistory", settings: "viewSettings",
                 documents: "viewDocuments", memory: "viewMemory", activity: "viewActivity", helper: "viewHelper",
-                proactive: "viewProactive" };
+                proactive: "viewProactive", inbox: "viewInbox" };
 
 function showView(view) {
   state.view = view;
@@ -1090,6 +1090,7 @@ async function goHome() {
       : "For example: turn my meeting notes into a checklist…";
     $("navHistory").classList.toggle("has-dot", data.conversations.some((c) => c.waiting));
   } catch (err) { $("recent").hidden = true; }
+  loadIdeas(undefined, true);
 }
 
 function jobOutcome(job, runs) {

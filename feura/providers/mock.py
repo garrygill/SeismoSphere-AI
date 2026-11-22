@@ -21,6 +21,7 @@ that request. Rule steps additionally understand:
   times         with ``error``: fail this many times, then move on (for retry)
   "{attachment}" inside tool-call arguments: the path of the attached file
   "{checklist}"  inside tool-call arguments: the id of the checklist shown in the request
+  "{in_days:N}"  anywhere in a step: the date N days from today (YYYY-MM-DD)
 """
 
 from __future__ import annotations
@@ -119,6 +120,10 @@ class MockProvider(Provider):
             found = re.search(r'workspace path: "([^"]+)"', request)
             if found and step.get("tool_calls"):
                 step = json.loads(json.dumps(step).replace("{attachment}", found.group(1).replace('"', '\\"')))
+            if "{in_days:" in json.dumps(step):               # "{in_days:5}": the date five days from today
+                import datetime
+                step = json.loads(re.sub(r"\{in_days:(\d+)\}", lambda m: (datetime.date.today() + datetime.timedelta(
+                    days=int(m.group(1)))).isoformat(), json.dumps(step)))
             listed = re.search(r'\(checklist "[^"]*", id ([a-z0-9_]+)\)', request)
             if listed and step.get("tool_calls"):          # "{checklist}": the checklist the request shows
                 step = json.loads(json.dumps(step).replace("{checklist}", listed.group(1)))

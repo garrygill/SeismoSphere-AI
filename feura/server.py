@@ -31,6 +31,7 @@ from starlette.staticfiles import StaticFiles
 from . import __version__, integrations, jobs
 from .agent import Harness, HarnessError
 from .api import extra_routes, task_state
+from .inbox import routes as inbox_routes
 from .checklist import count_tasks, toggle_task
 from .providers import ProviderError
 from .rag.ingest import IngestError, load_chunks
@@ -488,6 +489,7 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         Route("/api/memory/{mid:int}", api(memory_delete, mutating=True), methods=["DELETE"]),
         Route("/api/actions", api(actions), methods=["GET"]),
         *extra_routes(harness, api, body, error, token, hosts, COOKIE),
+        *inbox_routes(harness, api, body, error),
         Mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static"),
     ]
     app = Starlette(routes=routes, lifespan=lifespan)

@@ -188,6 +188,11 @@ async def scheduler_tick(harness) -> None:
         action = schedules.claim(store, schedule)
         if action != "run":
             continue
+        if schedule["instruction"].startswith(schedules.REMIND):
+            # A reminder is the user's own words coming back at the time they chose. No model is involved.
+            harness.notify(None if conv.get("kind") == "system" else conv["id"], "reminder",
+                           f"Reminder: {schedule['instruction'][len(schedules.REMIND):]}")
+            continue
         try:
             if schedule["helper_id"]:
                 note, context = schedule["instruction"], True

@@ -67,7 +67,7 @@ def get(store: Store, account_id: str) -> dict | None:
 
 
 def list_all(store: Store) -> list[dict]:
-    return [get(store, r["id"]) for r in store.query("SELECT id FROM integrations ORDER BY created_at")]
+    return [get(store, r["id"]) for r in store.query("SELECT id FROM integrations WHERE kind<>'email_imap' ORDER BY created_at")]
 
 
 def email_account(store: Store, wanted: str = "") -> dict | None:

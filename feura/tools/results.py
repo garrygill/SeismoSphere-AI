@@ -293,5 +293,74 @@ class CreateHelper(Tool):
                           data={"helper": helper["id"]})
 
 
-RESULT_TOOLS = [AskUser, SaveDocument, UpdateChecklist, SendEmail, CreateHelper]
+class SetReminderArgs(ToolArgs):
+    text: str = Field(min_length=3, max_length=300, description="What to remind the user of, in their own words.")
+    date: str = Field(description="The day, as YYYY-MM-DD.")
+    time: str = Field("09:00", description="The time of day, 24-hour HH:MM.")
+
+
+class SetReminder(Tool):
+    name = "set_reminder"
+    description = ("Remind the user of something at a date and time; they get a notification then. Use it when "
+                   "they say \"remind me\" or want to save a thought for later.")
+    Args = SetReminderArgs
+
+    def check(self, args, ctx):
+        if ctx.helper_id:
+            return Decision.deny("a Helper cannot set reminders")
+        return Decision.allow("set a reminder for the user", "write")
+
+    async def run(self, args, ctx):
+        require(self.check(args, ctx), ctx)
+        from .. import inbox
+        try:
+            schedule = inbox.remind(ctx.harness, args.text, args.date, args.time, ctx.conversation_id)
+        except ValueError as exc:
+            raise ToolError(f"the reminder was not set: {exc}. Give a future day as YYYY-MM-DD and a time as HH:MM.") from exc
+        ctx.emit({"type": "helper", "change": "reminder"})
+        return ToolResult(True, f"Reminder set: {schedule['text']} ({schedule['timezone']}): {schedule['what']}. "
+                                f"Tell the user exactly this day and time.",
+                          summary=f"reminder set: {schedule['text']}", data={"schedule": schedule["id"]})
+
+
+class LookAtMyDayArgs(ToolArgs):
+    pass
+
+
+class LookAtMyDay(Tool):
+    name = "look_at_my_day"
+    description = ("See what is on the user's plate: their sorted inbox, deadlines, reminders and open checklist "
+                   "items. Read-only. Use it when asked to plan their day or say what needs them.")
+    Args = LookAtMyDayArgs
+
+    def check(self, args, ctx):
+        return Decision.allow("look at the user's inbox summary, reminders and checklists", "read")
+
+    async def run(self, args, ctx):
+        import time
+        from .. import inbox, schedules
+        store = ctx.store
+        seen = inbox.overview(store)
+        lines = [f"Inbox: {seen['line'] or 'nothing has been sorted yet'}"]
+        for group in seen["groups"][:3]:
+            for item in group["items"][:8]:
+                extra = "".join(f" ({label} {item[key]})" for key, label in (("due", "due"), ("amount", "amount")) if item.get(key))
+                lines.append(f"- [{group['label']}] {item['summary'] or item['subject']}{extra}, from {item['sender']}")
+        soon = [s for s in schedules.list_for(store) if s["status"] == "active" and s["next_run_at"]
+                and s["next_run_at"] < time.time() + 7 * 86400 and s["instruction"] != "@summary"]
+        lines.append("Reminders and schedules in the next week:" if soon else "No reminders or schedules in the next week.")
+        lines += [f"- {s['text']}: {s['what']}" for s in sorted(soon, key=lambda s: s["next_run_at"])[:10]]
+        rows = store.query("SELECT a.id FROM artifacts a JOIN conversations c ON c.id=a.conversation_id "
+                           "WHERE a.kind='checklist' AND c.kind='task' ORDER BY a.updated_at DESC LIMIT 5")
+        for row in rows:
+            listed = artifacts.get(store, row["id"])
+            open_items = [i for i in listed["content"] if not i["done"]]
+            if open_items:
+                lines.append(f"Open in the checklist \"{listed['title']}\":")
+                lines += [f"- {i['text']}" + (f" (due {i['due']})" if i.get("due") else "") for i in open_items[:8]]
+        return ToolResult(True, "\n".join(lines), summary="looked at the inbox, reminders and checklists",
+                          untrusted=True, origin="the user's inbox summary and lists")
+
+
+RESULT_TOOLS = [AskUser, SaveDocument, UpdateChecklist, SendEmail, CreateHelper, SetReminder, LookAtMyDay]
 __all__ = ["RESULT_TOOLS", "grant_rules"]

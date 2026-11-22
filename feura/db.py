@@ -352,6 +352,31 @@ CREATE TABLE IF NOT EXISTS notifications(
     read_at REAL
 );
 
+CREATE TABLE IF NOT EXISTS inbox_items(
+    id TEXT PRIMARY KEY,
+    account TEXT NOT NULL DEFAULT '',          -- mailbox id, or 'files' for emails added by hand
+    uid TEXT NOT NULL DEFAULT '',
+    message_id TEXT NOT NULL,
+    sender TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    received_at REAL NOT NULL,
+    snippet TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    thread_size INTEGER NOT NULL DEFAULT 1,
+    has_quoted INTEGER NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT '',         -- today | deadline | money | wait
+    summary TEXT NOT NULL DEFAULT '',
+    due TEXT NOT NULL DEFAULT '',              -- YYYY-MM-DD
+    amount TEXT NOT NULL DEFAULT '',
+    quote TEXT NOT NULL DEFAULT '',
+    sorted_by TEXT NOT NULL DEFAULT '',        -- rule | model | you
+    attempts INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'new',        -- new | sorted | unsorted | done
+    created_at REAL NOT NULL,
+    sorted_at REAL,
+    UNIQUE(account, message_id)
+);
+
 CREATE TABLE IF NOT EXISTS integrations(
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,             -- email_smtp | folder

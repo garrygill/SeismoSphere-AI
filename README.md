@@ -169,6 +169,21 @@ The interface is one quiet column: a writing line, your request, the reply.
   - **Activity log**: every attempted action with decision, outcome and duration. The
     same records are appended to `logs\actions.jsonl` in the data folder.
 
+- **Inbox** (Ideas › *Sort my inbox*, or Settings): Feura reads your mail and sorts it
+  into *Needs you today*, *Deadlines*, *Money* and *Can wait*, with one exact line on
+  top ("2 need you today, 1 deadline on Friday. 14 can wait."). It only reads: the
+  mailbox is opened read-only, and nothing is marked, moved, deleted or sent. Each row
+  shows the passage it was sorted on and can be moved to another group. From a row you
+  can **Draft a reply** (a draft you send yourself), **Sum up** a long thread, **Add to
+  calendar** (downloads a calendar entry for the deadline) or **Remind me**. You can
+  also add `.eml` files by hand without connecting anything. With a mailbox connected
+  you can let Feura check by itself and give you the line each morning.
+- **Reminders**: "Remind me tomorrow at 9 to call the dentist" sets a real one-time
+  reminder. It shows on the home screen under *For you*, in Settings › Notifications,
+  and as a desktop notification if you allow that (only while Feura is open in a tab).
+- **Ideas** on the home screen, in four groups: *For you* (what actually needs you
+  now), *Start here*, *Your day*, *Research and decisions*. **Use** puts an editable
+  sentence on the writing line; **Hide** removes an idea and another takes its place.
 - **Themes** (Settings › Appearance): **Day** is the original black-on-white page,
   **Evening** is warm paper with a golden sun going down behind two hills, **Night** is
   the same page with the lights off. **Automatic** (the default) follows this
@@ -192,6 +207,26 @@ is shown to you first (from, to, subject, body, attachments) unless that task wa
 permission to send to those recipients. "Sent" appears only with the mail server's
 confirmation. No mail server was available in the build environment: the adapter is
 tested against a local stand-in only.
+
+### Connecting a mailbox
+
+The inbox reads mail over IMAP with an **app password** (not your normal password):
+
+- **Gmail**: turn on 2-Step Verification, then create an app password in your Google
+  Account under Security. Server `imap.gmail.com`, port 993.
+- **iCloud Mail**: create an app-specific password at account.apple.com. Server
+  `imap.mail.me.com`, port 993.
+- **Outlook / Microsoft 365**: Microsoft usually refuses passwords from mail apps and
+  requires Microsoft sign-in, which feura does not have. It works only where an
+  organisation still allows app passwords.
+- **Sign in with Google / Microsoft** (no app password) is not built: it needs an
+  application registered with Google or Microsoft and its client ID.
+
+None of this was tried against a real mail server from the build environment. The
+adapter is tested against a stand-in that records every command, which is how "read
+only" is checked. Emails are sorted by the model one at a time, as fenced data, with a
+single permitted result; a date or quoted passage that is not really in the email is
+dropped. An email can therefore at worst land in the wrong group.
 
 ### Closing the browser, restarts and the cloud worker
 
@@ -361,7 +396,7 @@ Font License 1.1), are bundled in `feura/web/fonts`, so nothing is fetched from 
 
 Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on a GPU.
 
-- `python -m pytest`: **230 tests pass**. They drive the real harness with a scripted
+- `python -m pytest`: **240 tests pass**. They drive the real harness with a scripted
   provider and cover:
   approval enforcement (denied actions do not run, nothing runs while pending, guessed
   approval ids fail, self-approval attempts via arguments or text fail), workspace
@@ -396,6 +431,11 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
   Proactive Mode (activate, matching and unrelated files, duplicates, pause all, undo,
   turn off), History and Settings, at phone width, by keyboard only and with reduced
   motion. `docs/STATUS.md` maps these to what is a screen, a tested path, or not built.
+- Inbox test (`tests/browser/inbox_test.js`): 25 checks. Four real email files become
+  four groups and one exact line; the passage each was sorted on; calendar entry,
+  reminder, draft reply (nothing sent); ideas (use, hide, replacement, remembered);
+  "For you" from real state; a reminder and "plan my day" through the writing line;
+  honest connection states; phone width.
 - Theme test (`tests/browser/theme_test.js`): 21 checks. Automatic picks day, evening
   and night by the hour; each theme's text contrast is measured (in the evening theme
   also over the sun, the hills and the lowest sky); a chosen theme applies at once,
@@ -415,7 +455,8 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
 - The Docker sandbox was checked only by inspecting the generated `docker run` command.
 - Live web search against DuckDuckGo (parser tested on a hand-written fixture).
 - Real cloud APIs.
-- **A real mail server.** Sending is tested against a local SMTP stand-in.
+- **A real mail server.** Sending is tested against a local SMTP stand-in, and reading
+  (the inbox) against a stand-in for IMAP. No Gmail, iCloud or Outlook account was used.
 - **A deployed cloud worker.** The cloud role was run as a second local process only.
 - **Sharing from a phone.** The share-target handler is tested over HTTP; it was not
   tried on a device, and there is no native iOS or Android app.
@@ -435,6 +476,10 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
 - No hosted service: cloud execution is a second process you run, notifications appear
   only inside the app, and there are no native share-sheet integrations.
 - A Helper that watches a folder notices files only while the PC process is running.
+- The inbox reads one mailbox. It has no calendar connection (deadlines are offered as
+  a calendar file to open) and cannot read pictures, so photos of documents and
+  screenshots are not understood.
+- Sorting quality depends on the model. Rows show why they were sorted and can be moved.
 - Hard links and some Windows path edge cases are not specially detected.
 - Token counts are estimates until the model reports real numbers.
 

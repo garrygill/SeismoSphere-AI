@@ -126,6 +126,8 @@ class Run:
         hidden = {"update_checklist"}                    # a task revises its own checklist by rewriting it
         if integrations.email_account(self.h.store) is None:
             hidden.add("send_email")                      # nothing is connected: drafts only
+        if not self.h.knowledge.source_names():
+            hidden.add("search_knowledge")                # no documents were imported: nothing to search
         return [s for s in self.h.tool_specs if s["name"] not in hidden]
 
     # ---- events --------------------------------------------------------------
@@ -941,7 +943,8 @@ class Harness:
         # called with (harness, run, job_state) when an attempt ends
         self.settle_hooks: list = [helper_rules.on_settled, proactive.on_settled]
         # coroutines run on every worker tick: the scheduler and the folder watcher
-        self.tick_hooks: list = [helper_rules.scheduler_tick, proactive.tick]
+        from . import inbox
+        self.tick_hooks: list = [helper_rules.scheduler_tick, proactive.tick, inbox.tick]
         saved = self.store.get_meta("active_provider")
         self.active_provider = saved if saved and config.provider_state(saved)[0] else config.active_provider
         if role == "device":

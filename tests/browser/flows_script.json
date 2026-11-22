@@ -1,6 +1,113 @@
 {
  "rules": [
   {
+   "when": "book the table today",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "sort_email",
+       "arguments": {
+        "category": "today",
+        "summary": "Ana asks if you are coming on Saturday",
+        "quote": "I need to book the table today"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "when": "renewed by friday",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "sort_email",
+       "arguments": {
+        "category": "deadline",
+        "summary": "Home insurance must be renewed",
+        "due": "{in_days:5}",
+        "quote": "must be renewed by Friday"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "when": "a refund of",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "sort_email",
+       "arguments": {
+        "category": "money",
+        "summary": "A refund from the shoe order",
+        "amount": "€84.90",
+        "quote": "A refund of €84.90 will be issued"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "when": "draft a reply",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "read_file",
+       "arguments": {
+        "path": "{attachment}"
+       }
+      }
+     ]
+    },
+    {
+     "text": "Draft\n\nHi Ana,\n\nYes, I will be there on Saturday. Please book the table.\n\nSam\n\nNothing was sent; this is a draft for you to send."
+    }
+   ]
+  },
+  {
+   "when": "remind me tomorrow",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "set_reminder",
+       "arguments": {
+        "text": "call the dentist",
+        "date": "{in_days:1}",
+        "time": "09:00"
+       }
+      }
+     ]
+    },
+    {
+     "text": "I will remind you tomorrow at 9:00 AM to call the dentist."
+    }
+   ]
+  },
+  {
+   "when": "plan my day",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "look_at_my_day",
+       "arguments": {}
+      }
+     ]
+    },
+    {
+     "text": "1. Answer Ana about Saturday.\n2. Renew the home insurance before the deadline.\n3. Check that the shoe refund arrives."
+    }
+   ]
+  },
+  {
    "when": "plan the offsite",
    "steps": [
     {
