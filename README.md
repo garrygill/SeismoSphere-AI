@@ -89,14 +89,17 @@ How each fact was checked (2026-11-22), so you know what to trust:
 | Qwen3.5 exists; 9B/4B/2B released 2026-03-02 | Read on the QwenLM GitHub README |
 | Ollama's agent guide uses `qwen3.5` locally and asks for a large context | Read in Ollama's docs on GitHub |
 | Q4_K_M GGUF builds of Qwen3.5 2B/4B/9B are distributed | Read from the Docker Hub registry (`ai/qwen3.5` tag list) |
-| Official Ollama tag `qwen3.5:9b-q4_K_M` is 6.6 GB | From a search index of ollama.com; the page itself was not reachable from the build environment |
-| License is Apache-2.0; tool-calling and thinking badges | Search snippets only, **not confirmed on a primary page** |
+| Ollama tags `qwen3.5:9b` (also `latest`, listed as 6.6 to 7.6 GB) and `qwen3.5:9b-q4_K_M` (6.6 GB) exist | Read on ollama.com (`/library/qwen3.5/tags`) |
+| Tool-calling, thinking and vision badges | Read on the same page |
+| `nomic-embed-text` exists, 274 MB | Read on ollama.com (`/library/nomic-embed-text/tags`) |
+| License is Apache-2.0 | Search snippets only, **not confirmed on a primary page** |
 | Memory fit on an RTX 3060 | Estimate, not measured (no GPU in the build environment) |
 
-Because the last three could not be confirmed remotely, `feura doctor` verifies them on
-your machine: it prints the parameter size, quantization and license line that your
-local Ollama reports for the model, checks that it advertises the `tools` capability
-and performs a live tool-call round trip. Run `ollama show qwen3.5:9b --license` to
+Because the last two could not be confirmed remotely, and a web page says nothing about
+what was actually downloaded, `feura doctor` checks on your machine: it prints the
+parameter size, quantization and license line that your local Ollama reports for the
+model, checks that it advertises the `tools` capability and performs a live tool-call
+round trip. Run `ollama show qwen3.5:9b --license` to
 read the full license before any commercial use.
 
 ## Using it
@@ -387,7 +390,7 @@ messages are kept verbatim in it). The full history stays visible in the UI.
 ## Dependencies
 
 Runtime (`requirements.txt`): starlette, uvicorn, httpx2, pydantic, numpy, pypdf,
-python-docx. Optional: `anthropic` (only for the Claude provider). Tests: pytest.
+python-docx, and on Windows tzdata (time zones for schedules). Optional: `anthropic` (only for the Claude provider). Tests: pytest.
 External programs: Ollama (default model runtime); Docker Desktop (optional sandbox).
 The UI uses no JavaScript libraries. Its two typefaces, Inter and Newsreader (both SIL Open
 Font License 1.1), are bundled in `feura/web/fonts`, so nothing is fetched from the internet.
@@ -396,7 +399,7 @@ Font License 1.1), are bundled in `feura/web/fonts`, so nothing is fetched from 
 
 Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on a GPU.
 
-- `python -m pytest`: **240 tests pass**. They drive the real harness with a scripted
+- `python -m pytest`: **259 tests pass**. They drive the real harness with a scripted
   provider and cover:
   approval enforcement (denied actions do not run, nothing runs while pending, guessed
   approval ids fail, self-approval attempts via arguments or text fail), workspace

@@ -6,3 +6,4 @@ pydantic>=2.13,<3          # config and tool-argument validation
 numpy>=2.0,<3              # vector math for semantic search
 pypdf>=6.0,<8              # PDF text extraction
 python-docx>=1.2,<2        # Word document text extraction
+tzdata>=2024.1; sys_platform == "win32"   # time zones for schedules (Windows has no zone database)

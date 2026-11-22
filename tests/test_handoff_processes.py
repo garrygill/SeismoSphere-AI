@@ -35,6 +35,15 @@ RULES = {"rules": [
 ]}
 
 
+def interrupt(proc: subprocess.Popen) -> None:
+    """Stop a process we started. Ctrl+C where it can be sent; Popen cannot
+    send SIGINT on Windows, so the process is ended there instead."""
+    if os.name == "nt":
+        proc.terminate()
+    else:
+        proc.send_signal(signal.SIGINT)
+
+
 def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -78,12 +87,12 @@ class Site:
 
     def kill(self) -> None:
         """Pull the plug: no shutdown code runs, exactly like a PC losing power."""
-        self.proc.send_signal(signal.SIGKILL)
+        self.proc.kill()                                   # SIGKILL, or TerminateProcess on Windows
         self.proc.wait(timeout=10)
 
     def stop(self) -> None:
         if self.proc and self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGINT)
+            interrupt(self.proc)
             try:
                 self.proc.wait(timeout=15)
             except subprocess.TimeoutExpired:
@@ -135,7 +144,7 @@ def world(tmp_path):
         site.stop()
         for proc in started:
             if proc.poll() is None:
-                proc.send_signal(signal.SIGINT)
+                interrupt(proc)
                 try:
                     proc.wait(timeout=15)
                 except subprocess.TimeoutExpired:

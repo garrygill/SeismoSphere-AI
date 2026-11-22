@@ -1,6 +1,9 @@
 """Durable jobs: lifecycle, following a job, surviving a lost worker, questions, Stop and Pause."""
 
 import json
+import os
+
+import pytest
 
 from conftest import run, tool_messages
 from feura import jobs
@@ -97,6 +100,7 @@ def test_a_pending_approval_survives_a_restart_and_resumes_the_same_job(make_har
     run(scenario())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="uses POSIX shell syntax (&&, and >> writing plain text)")
 def test_a_command_interrupted_mid_run_is_not_run_again(make_harness):
     h1, _ = make_harness([{"tool_calls": [{"name": "run_command", "arguments": {"command": "echo ran >> count.txt && sleep 20"}}]}])
 
