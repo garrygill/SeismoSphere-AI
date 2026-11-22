@@ -169,6 +169,13 @@ The interface is one quiet column: a writing line, your request, the reply.
   - **Activity log**: every attempted action with decision, outcome and duration. The
     same records are appended to `logs\actions.jsonl` in the data folder.
 
+- **Themes** (Settings › Appearance): **Day** is the original black-on-white page,
+  **Evening** is warm paper with a golden sun going down behind two hills, **Night** is
+  the same page with the lights off. **Automatic** (the default) follows this
+  computer's clock: day from 6 AM, evening from 5 PM, night from 8 PM. Pick one to keep
+  it whatever the time. The choice is saved with your data, so another browser shows
+  the same theme.
+
 Motion is limited to what changes (the sentence in flight, short fades, the checkmark)
 and is switched off entirely when your system asks for reduced motion.
 
@@ -354,7 +361,7 @@ Font License 1.1), are bundled in `feura/web/fonts`, so nothing is fetched from 
 
 Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on a GPU.
 
-- `python -m pytest`: **229 tests pass**. They drive the real harness with a scripted
+- `python -m pytest`: **230 tests pass**. They drive the real harness with a scripted
   provider and cover:
   approval enforcement (denied actions do not run, nothing runs while pending, guessed
   approval ids fail, self-approval attempts via arguments or text fail), workspace
@@ -389,6 +396,10 @@ Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on
   Proactive Mode (activate, matching and unrelated files, duplicates, pause all, undo,
   turn off), History and Settings, at phone width, by keyboard only and with reduced
   motion. `docs/STATUS.md` maps these to what is a screen, a tested path, or not built.
+- Theme test (`tests/browser/theme_test.js`): 21 checks. Automatic picks day, evening
+  and night by the hour; each theme's text contrast is measured (in the evening theme
+  also over the sun, the hills and the lowest sky); a chosen theme applies at once,
+  survives a reload and reaches another browser; phone width and reduced motion.
 - The Claude adapter was exercised against the real `anthropic` SDK with a mocked
   transport (request shape and stream parsing), not against the live API.
 

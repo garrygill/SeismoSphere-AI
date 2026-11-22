@@ -32,6 +32,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() => { try { window.localStorage.setItem('feura-theme', 'day'); } catch (_) { /* default */ } });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
@@ -355,6 +356,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
   // ---- phone
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await phone.addInitScript(() => { try { window.localStorage.setItem('feura-theme', 'day'); } catch (_) { /* default */ } });
   const mobile = await phone.newPage();
   const mobileProblems = [];
   mobile.on('pageerror', (e) => mobileProblems.push(e.message));
@@ -379,6 +381,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
   // ---- keyboard only, with reduced motion
   const calm = await browser.newContext({ viewport: { width: 1100, height: 850 }, reducedMotion: 'reduce' });
+  await calm.addInitScript(() => { try { window.localStorage.setItem('feura-theme', 'day'); } catch (_) { /* default */ } });
   const keys = await calm.newPage();
   const keyProblems = [];
   keys.on('pageerror', (e) => keyProblems.push(e.message));

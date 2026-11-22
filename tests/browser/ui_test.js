@@ -13,6 +13,7 @@ const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 
 async function open(browser, options) {
   const context = await browser.newContext(options);
+  await context.addInitScript(() => { try { window.localStorage.setItem('feura-theme', 'day'); } catch (_) { /* default */ } });
   const page = await context.newPage();
   const problems = [];
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('Failed to load resource')) problems.push(m.text()); });

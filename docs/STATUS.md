@@ -50,6 +50,7 @@ no build step. One process, one user, bound to loopback.
 | Proactive Mode | A Helper with a standing agreement watches a folder in the Feura workspace. Starts off; "Activate Helper" is the only thing that creates its permission; Try on one item; deduplicated events; grouped rapid edits; undo; "Why did Feura do this?"; Pause all Helpers | Tested path + UI |
 | History | Real tasks with state and last result; search; filters for running, waiting, completed | UI + tested path |
 | Settings | Connected tools and accounts, devices, cloud execution, active permissions, Helpers and schedules, notifications, appearance | UI |
+| Themes | Day (the original page), Evening (golden sun scene), Night; Automatic follows the clock (6:00 / 17:00 / 20:00). Saved on the server | UI + tested path. The hours are fixed: there is no location, so no real sunset time |
 
 ## What is not there
 
@@ -85,6 +86,9 @@ contains this file.
   schedule preview, pause; permission sheet, out-of-scope pause, revoke; a question answered after a reload; where a task runs with consent; a failed email connection; Give to Feura by file, share target
   and pasted link, preview, cancel; Proactive Mode activate, matching file, unrelated file, duplicate, pause
   all, undo, turn off; phone, keyboard only, reduced motion).
+
+- `tests/browser/theme_test.js`: 21 checks (automatic choice by hour, measured contrast per theme, saving, another
+  browser, phone, reduced motion).
 
 Acceptance scenarios from the brief:
 

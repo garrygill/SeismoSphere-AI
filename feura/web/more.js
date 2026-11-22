@@ -1266,13 +1266,31 @@ async function loadSettings() {
     document.documentElement.dataset.size = size.value;
     try { await api("/api/preferences", { method: "PUT", body: { appearance: size.value } }); } catch (err) { flag(size, err.message); }
   });
-  look.append(labelled("Text size", size));
+  const theme = choice([["auto", "Automatic (follows the time of day)"], ["day", "Day"], ["evening", "Evening (golden sun)"], ["night", "Night"]],
+    window.feuraTheme.choice());
+  const themeNow = el("p", "quiet");
+  const describeTheme = () => {
+    const names = { day: "the day theme", evening: "the evening theme, with the golden sun", night: "the night theme" };
+    themeNow.textContent = theme.value === "auto"
+      ? `Now showing ${names[window.feuraTheme.current()]}. Automatic uses this computer's clock: day from 6 AM, evening from 5 PM, night from 8 PM.`
+      : `Always ${names[theme.value]}, whatever the time.`;
+  };
+  theme.addEventListener("change", async () => {
+    window.feuraTheme.set(theme.value);                 // applied at once; saving follows
+    describeTheme();
+    announce(`Theme: ${theme.options[theme.selectedIndex].textContent}`);
+    try { await api("/api/preferences", { method: "PUT", body: { theme: theme.value } }); } catch (err) { flag(theme, `Not saved: ${err.message}`); }
+  });
+  describeTheme();
+  look.append(labelled("Theme", theme), themeNow, labelled("Text size", size));
 }
 
 async function applyPreferences() {
   try {
     const prefs = await api("/api/preferences");
     document.documentElement.dataset.size = prefs.appearance || "standard";
+    // The saved choice wins over what this browser remembered (it may have been changed elsewhere).
+    if (prefs.theme && prefs.theme !== window.feuraTheme.choice()) window.feuraTheme.set(prefs.theme);
   } catch (_) { /* defaults */ }
 }
 

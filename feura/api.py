@@ -669,6 +669,10 @@ def extra_routes(harness: Harness, api, body, error, token: str, hosts: set[str]
         for key in ("timezone", "notify", "appearance", "execution"):
             if key in data:
                 prefs[key] = str(data[key])[:80]
+        if "theme" in data:
+            if data["theme"] not in ("auto", "day", "evening", "night"):
+                return error("theme must be auto, day, evening or night")
+            prefs["theme"] = data["theme"]
         store.set_meta("preferences", json.dumps(prefs))
         return JSONResponse(prefs)
 
