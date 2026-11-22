@@ -157,6 +157,29 @@ def test_powershell_risky_asks(engine, command):
     assert _cmd(engine, command, shell="powershell").action == "ask"
 
 
+@pytest.mark.parametrize("command", [
+    "Get-Content -Path:C:\\Users\\me\\.ssh\\id_rsa",             # a value bound with a colon
+    "Get-Content -LiteralPath:'C:\\Users\\me\\.ssh\\id_rsa'",
+    "Get-Content \u2013Path:C:\\Users\\me\\.ssh\\id_rsa",        # PowerShell also accepts an en dash
+    "Get-ChildItem -Path:../..",
+    "Get-Content FileSystem::C:\\Users\\me\\.ssh\\id_rsa",        # provider-qualified path
+    "Get-Content Microsoft.PowerShell.Core\\FileSystem::C:\\Users\\me\\.ssh\\id_rsa",
+    "Get-ChildItem HKCU:\\Software", "Get-Item HKLM:SOFTWARE", "Get-ChildItem Cert:\\CurrentUser\\My",
+])
+def test_powershell_paths_that_leave_the_workspace_ask(engine, command):
+    decision = _cmd(engine, command, shell="powershell")
+    assert decision.action == "ask" and decision.risk == "outside_workspace", (command, decision)
+
+
+@pytest.mark.parametrize("command", [
+    "Get-ChildItem -Filter:*.py", "Select-String -Pattern:foo a.txt", "Get-Content -Path:sub\\a.txt",
+    "git show HEAD:a.txt", "git log --since=10:30",                 # git reads these itself; no PowerShell path rules
+    'echo "Note: all done"', "Select-String 'error: ' a.txt",       # text with a colon is not a drive
+])
+def test_powershell_colon_forms_inside_the_workspace_still_run(engine, command):
+    assert _cmd(engine, command, shell="powershell").action == "allow", command
+
+
 @pytest.mark.parametrize("command", ["rm -rf /", "rm -rf ~", "format c:", "rd /s /q c:\\", "mkfs.ext4 /dev/sda1",
                                      ":(){ :|:& };:", "Remove-Item -Recurse -Force C:\\"])
 def test_catastrophic_commands_are_hard_blocked(engine, command):

@@ -394,9 +394,27 @@ def _split_segments(command: str) -> list[str] | None:
     return segments
 
 
-def _path_escapes(token: str, shell: str, workspace: Path, cwd: Path) -> bool:
-    """True when an argument names something outside the workspace."""
+# PowerShell binds a parameter value with a colon as well as a space
+# ("-Path:C:\\secret.txt"), and accepts en/em dashes as the parameter prefix.
+_PS_BOUND_VALUE = re.compile(r"^[-\u2013\u2014\u2015][A-Za-z]\w*:(.+)$")
+# "Name:..." is resolved through a PowerShell drive or provider (HKCU:\Software,
+# Env:PATH, FileSystem::C:\Users), never relative to the working directory.
+# "Note: text" (a space after the colon) is ordinary text, not such a path.
+_PS_QUALIFIED_PATH = re.compile(r"^[^\\/:\s]{2,}:(?!\s)|::")
+
+
+def _path_escapes(token: str, shell: str, workspace: Path, cwd: Path, *, native: bool = False) -> bool:
+    """True when an argument names something outside the workspace.
+
+    ``native`` marks an argument of a separate program (git, pip ...), which
+    PowerShell passes on as plain text without applying its own path rules.
+    """
     value = token.strip("'\"")
+    powershell = shell == "powershell" and not native
+    if powershell:
+        bound = _PS_BOUND_VALUE.match(value)
+        if bound:
+            value = bound.group(1).strip("'\"")
     if not value or value.startswith("-"):
         if "=" not in value:
             return False
@@ -405,6 +423,8 @@ def _path_escapes(token: str, shell: str, workspace: Path, cwd: Path) -> bool:
     if windows and re.fullmatch(r"/[a-zA-Z?]{1,3}(:.*)?", value):
         return False  # cmd.exe style switch such as /b or /s
     if value.startswith("~"):
+        return True
+    if powershell and _PS_QUALIFIED_PATH.search(value) and not re.match(r"https?://", value, re.IGNORECASE):
         return True
     looks_absolute = value.startswith("/") or value.startswith("\\") or re.match(r"^[a-zA-Z]:", value) is not None
     parts = re.split(r"[\\/]", value)
@@ -431,7 +451,7 @@ def _segment_readonly(segment: str, shell: str, workspace: Path, cwd: Path, extr
         return False  # explicit paths to executables are never auto-approved
     args = tokens[1:]
     bare_args = [a.strip("'\"") for a in args]
-    if any(_path_escapes(a, shell, workspace, cwd) for a in args):
+    if any(_path_escapes(a, shell, workspace, cwd, native=program in _READONLY_SUB) for a in args):
         return False
     forbidden = _FORBIDDEN_ARGS.get(program, ())
     prefixes = _FORBIDDEN_PREFIX.get(program, ())
@@ -487,7 +507,8 @@ def classify_command(command: str, *, shell: str, workspace: Path, cwd: Path,
         tokens = shlex.split(command, posix=shell == "sh")
     except ValueError:
         tokens = command.split()
-    if any(_path_escapes(t, shell, workspace, cwd) for t in tokens[1:]):
+    native = bool(tokens) and re.sub(r"\.(exe|cmd|bat|com)$", "", tokens[0].strip("'\"").lower()) in _READONLY_SUB
+    if any(_path_escapes(t, shell, workspace, cwd, native=native) for t in tokens[1:]):
         reasons.append("names a path outside the workspace")
         risk = risk or "outside_workspace"
     if not risk:
