@@ -1,1 +1,323 @@
-# feura
+# Feura
+
+A local AI assistant with an agent harness: it chats, plans, reads and edits files, runs
+sandboxed terminal commands, searches the web and answers from documents you import,
+and it asks before doing anything risky. It runs on your own PC with an open-weight
+model; no paid API is required.
+
+![An approval request in the chat](docs/approval.png)
+
+## What this is and is not
+
+- It is a harness (tool loop, permissions, memory, retrieval, UI) around a downloadable
+  open-weight model. It is comparable in function to tools like Claude Code, not a copy
+  of one: no proprietary model weights, hidden instructions or training data are
+  included, and none could be.
+- A 9B model on a 12 GB card is much weaker than a frontier cloud model. Expect it to
+  handle focused tasks (edit this file, run these tests, find this in my documents) and
+  to need more guidance on long, open-ended work.
+- Your documents are used by **retrieval**: they are indexed on your disk and looked
+  up at question time. The model is **not trained** on them and its weights never change.
+
+## Quick start (Windows 10/11)
+
+1. Install **Python 3.11 or newer** from <https://www.python.org/downloads/> (tick
+   "Add python.exe to PATH"). Tested with Python 3.13.
+2. Install **Ollama** from <https://ollama.com/download> (it uses your NVIDIA GPU
+   automatically; keep your NVIDIA driver current).
+3. Open PowerShell in this folder and run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+   ```
+
+   This creates `.venv`, installs the dependencies, downloads the two models
+   (`qwen3.5:9b` for chat, `nomic-embed-text` for semantic search; about 7 GB) and runs
+   `feura doctor`, which checks the installation against your real model.
+4. Start it:
+
+   ```powershell
+   .\run.bat
+   ```
+
+   Feura prints a link such as `http://127.0.0.1:8765/?k=…` and opens it in your
+   browser. The `k=` part is this session's key; the page does not work without it.
+
+To work on a specific project: `.\run.bat --workspace C:\Users\you\projects\myrepo`.
+
+Manual equivalent of the setup script:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+ollama pull qwen3.5:9b
+ollama pull nomic-embed-text
+.\.venv\Scripts\python.exe -m feura doctor
+.\.venv\Scripts\python.exe -m feura serve
+```
+
+Recommended Ollama settings for a 12 GB card (set as Windows user environment
+variables, then restart Ollama): `OLLAMA_FLASH_ATTENTION=1` and
+`OLLAMA_KV_CACHE_TYPE=q8_0` (halves context memory). Feura sends the context size
+itself (`context_window` in the config), so `OLLAMA_CONTEXT_LENGTH` is not needed.
+After the first chat, run `ollama ps`: it should say `100% GPU`. If it shows a CPU
+share, lower `context_window`.
+
+## Model choice
+
+Default: **`qwen3.5:9b`** (Qwen3.5 9B, Q4_K_M quantization, about 6.6 GB) through Ollama.
+
+| Option | Why / why not |
+|---|---|
+| `qwen3.5:9b` (default) | Newest small Qwen, tool calling and reasoning support, small enough to leave several GB of the 12 GB card for context. Ollama's own coding-agent guide uses `qwen3.5` as its local example. |
+| `qwen3:14b` (fallback) | Larger (about 9.3 GB), Apache-2.0, but leaves room for only about 8k context on 12 GB and tops out at 40k. Use `context_window = 8192`. |
+| `qwen3:8b` | Safe, small, older; use if 9B is too slow. |
+| `gpt-oss:20b`, Mistral Small / Devstral 24B, Qwen3-Coder 30B | Do not fit 12 GB VRAM at usable quantization. |
+| `gemma4:12b` | Fits, but open Ollama parser bugs were reported to drop tool calls; revisit later. |
+
+The default context is 16384 tokens, which is conservative. If `ollama ps` still shows
+100% GPU, raise `context_window` to 32768 for longer tasks.
+
+How each fact was checked (2026-11-22), so you know what to trust:
+
+| Fact | Status |
+|---|---|
+| Qwen3.5 exists; 9B/4B/2B released 2026-03-02 | Read on the QwenLM GitHub README |
+| Ollama's agent guide uses `qwen3.5` locally and asks for a large context | Read in Ollama's docs on GitHub |
+| Q4_K_M GGUF builds of Qwen3.5 2B/4B/9B are distributed | Read from the Docker Hub registry (`ai/qwen3.5` tag list) |
+| Official Ollama tag `qwen3.5:9b-q4_K_M` is 6.6 GB | From a search index of ollama.com; the page itself was not reachable from the build environment |
+| License is Apache-2.0; tool-calling and thinking badges | Search snippets only, **not confirmed on a primary page** |
+| Memory fit on an RTX 3060 | Estimate, not measured (no GPU in the build environment) |
+
+Because the last three could not be confirmed remotely, `feura doctor` verifies them on
+your machine: it prints the parameter size, quantization and license line that your
+local Ollama reports for the model, checks that it advertises the `tools` capability
+and performs a live tool-call round trip. Run `ollama show qwen3.5:9b --license` to
+read the full license before any commercial use.
+
+## Using it
+
+- **Chat**: type a question or a task. Answers stream in. Every tool call appears as a
+  row with its real status (running, done, failed, blocked, denied) and can be expanded
+  to see the arguments, the permission decision and the output.
+- **Approvals**: when an action needs permission, the run stops at a yellow card that
+  shows exactly what will run. *Approve once*, *Allow for this chat* (offered only for
+  repeatable, non-destructive actions; forgotten when Feura restarts) or *Deny*.
+- **Stop** cancels the request: streaming stops, pending approvals are withdrawn and
+  running commands are killed with their child processes.
+- **Undo file changes**: every file the assistant writes, edits, moves or deletes is
+  checkpointed first. A request that changed files gets an undo button.
+- **Documents**: import a folder, a repository or single files (PDF, Word `.docx`,
+  text, Markdown, source code). *Re-index* picks up changed and deleted files;
+  *Remove* deletes the index entries (your original files are never touched). Files
+  that could not be read are listed with the reason.
+- **Memory**: short notes about the workspace, given to the model at the start of each
+  new chat. The assistant can add notes; you can add and delete them. A `FEURA.md` file
+  in the workspace root is also included as project notes.
+- **Activity log**: every attempted action with decision, outcome and duration. The
+  same records are appended to `logs\actions.jsonl` in the data folder.
+
+Data folder: `%LOCALAPPDATA%\Feura` (config, database, logs, checkpoints, uploads).
+Default workspace: `%LOCALAPPDATA%\Feura\workspace`.
+
+## Permissions
+
+Decisions are made by application code before a tool runs (`feura/permissions.py`),
+from resolved paths and a command classifier. Nothing the model writes can change them.
+
+| Action | Default |
+|---|---|
+| Read, list, search files inside the workspace | Runs |
+| Create or edit files inside the workspace (checkpointed) | Runs |
+| Move/rename inside the workspace without overwriting | Runs |
+| Allow-listed read-only commands (`dir`, `git status`, `git diff`, `python --version` …) | Runs |
+| Web search; fetching a URL you typed or that came from search results or a fetched page | Runs |
+| Fetching a URL the model made up | Asks |
+| Delete anything; overwrite by moving | Asks every time |
+| Any other terminal command: running programs, installs, network, `git push`, publishing, system or account changes | Asks, with the reason shown |
+| Anything outside the workspace; files that usually hold secrets (`.env`, keys); `.git` internals | Asks |
+| Feura's own data folder, its control API, its program files; catastrophic commands (`format`, `rm -rf /` …) | Always blocked |
+
+Other safeguards:
+
+- Tool arguments are validated against a schema; unknown fields (for example
+  `"approved": true`) reject the call.
+- An approval can only come from your browser session. The session key is random, kept
+  in memory, set as an HttpOnly SameSite=Strict cookie, and requests are checked for
+  Host, Origin and a custom header, so another website cannot approve for you.
+- File contents, command output, web pages and retrieved passages are passed to the
+  model inside a marked "untrusted content" block, and the model is told not to follow
+  instructions found there. That reduces prompt injection but does not eliminate it;
+  the permission gate is what actually limits the damage.
+- Web fetches refuse loopback, private and link-local addresses.
+- Logs and the UI mask API keys, tokens, private keys and `password=`-style values.
+- `mode = "readonly"` in the config blocks all writes and non-read-only commands.
+
+### Terminal sandbox
+
+| Backend | Isolation | When |
+|---|---|---|
+| `docker` | No network, read-only root filesystem, only the workspace mounted, memory/CPU/process limits, no capabilities | Used automatically when Docker Desktop is running and the image is present (`docker pull python:3.12-slim`). Commands then run in Linux (`sh`). |
+| `restricted` | Windows Job Object (memory and process limits, whole process tree killed on timeout/cancel), scrubbed environment with no secrets, private profile and temp folder, no stdin | Default without Docker. **Not a filesystem or network jail**: that is why every command that is not provably read-only needs your approval. |
+
+If the Job Object cannot be created, commands are refused rather than run unprotected
+(override with `sandbox.allow_degraded = true`). For the strongest isolation install
+Docker Desktop; with it you may set `terminal_auto_allow = "sandboxed"` to let
+unclassified commands (for example `pytest`) run without a prompt, while deletes,
+installs, network and publishing commands still ask.
+
+## Configuration
+
+Edit `%LOCALAPPDATA%\Feura\config.toml` (created on first start; see
+`config.example.toml`) and restart. API keys never go in this file: set an environment
+variable, or put `NAME=value` lines in `secrets.env` in the same folder.
+
+Use a different local model:
+
+```toml
+[providers.ollama]
+model = "qwen3:14b"
+context_window = 8192
+```
+
+Use llama.cpp's `llama-server` or LM Studio (any OpenAI-compatible local server):
+
+```toml
+active_provider = "llamacpp"
+
+[providers.llamacpp]
+type = "openai_compat"
+enabled = true
+base_url = "http://127.0.0.1:8080/v1"
+model = "local-model"
+```
+
+Optional cloud providers stay off until you enable them **and** the key variable is set.
+When one is active, your messages and tool results are sent to that company.
+
+```toml
+[providers.anthropic]
+enabled = true          # also: pip install anthropic, and set ANTHROPIC_API_KEY
+model = "claude-opus-5-5"
+
+[providers.openai]
+enabled = true          # also set OPENAI_API_KEY
+model = "<model id>"
+```
+
+The Claude adapter uses the official SDK with adaptive thinking and, by default,
+`refusal_fallback = true`: if a safety classifier declines a request, the API re-runs
+it on a fallback model. Set it to `false` to turn that off.
+
+Web search uses DuckDuckGo's HTML page by default (no key, but unofficial and may break
+or rate-limit). Alternatives: `search_backend = "searxng"` with `searxng_url`, or
+`"brave"` with `BRAVE_API_KEY`. `[web] enabled = false` removes the web tools.
+
+Limits (`[agent]`): `max_steps` (model calls per request, 30), `max_tool_calls` (80),
+`max_run_seconds` (1800), `tool_timeout_seconds` (120).
+
+## Your data, retrieval and fine-tuning
+
+Imported files are split into passages that keep their location (PDF page, line range,
+paragraph range). Search combines keyword search (SQLite FTS5) with semantic search
+when the embedding model is available, and falls back to keyword search alone when it
+is not (the Documents page says which is active). Answers cite passages like
+`[source: handbook.pdf, p. 3]`.
+
+Not supported: scanned PDFs (no OCR), legacy `.doc`, spreadsheets, images.
+
+Fine-tuning is not implemented. Full pre-training is out of the question on this PC.
+LoRA fine-tuning of a 7–9B model in 4-bit is feasible on 12 GB VRAM, but it only helps
+to change *style or task format*, needs a few hundred or more good examples of your
+own, and is easiest under WSL2. For "know my documents", retrieval is the right tool.
+Consider LoRA only after you have used the assistant long enough to collect examples
+of answers you corrected.
+
+## How it works
+
+```
+feura/
+  agent.py        run loop: model step -> validate -> permission -> approval -> execute -> record
+  permissions.py  path rules and terminal command classifier (allow / ask / deny)
+  approvals.py    pending approvals; resolved only by the authenticated UI
+  context.py      frozen system prompt, token estimates, compaction (elide, then summarise)
+  checkpoints.py  snapshots that make file changes undoable
+  sandbox/        restricted (Job Object / POSIX) and Docker backends
+  tools/          files, terminal, web, knowledge search, memory, task list
+  providers/      ollama, openai_compat, anthropic, mock (scripted, for tests)
+  rag/            document loading, chunking, hybrid search
+  db.py           SQLite: conversations, messages, runs, action log, memory, index
+  server.py       local HTTP API with session guard; web/ is the UI (no build step)
+```
+
+Long conversations: when the prompt nears the context budget, old tool output is
+shortened first, then earlier turns are replaced by a model-written summary (your
+messages are kept verbatim in it). The full history stays visible in the UI.
+
+## Dependencies
+
+Runtime (`requirements.txt`): starlette, uvicorn, httpx2, pydantic, numpy, pypdf,
+python-docx. Optional: `anthropic` (only for the Claude provider). Tests: pytest.
+External programs: Ollama (default model runtime); Docker Desktop (optional sandbox).
+The UI uses no JavaScript libraries and no web fonts.
+
+## What was tested
+
+Everything below ran on Linux (Python 3.13, CPU only), not on Windows and not on a GPU.
+
+- `python -m pytest`: **143 tests pass**, also in a clean virtual environment with the
+  current PyPI releases. They drive the real harness with a scripted provider and cover:
+  approval enforcement (denied actions do not run, nothing runs while pending, guessed
+  approval ids fail, self-approval attempts via arguments or text fail), workspace
+  boundaries (traversal, absolute paths, symlinks, the data folder), command
+  classification, cancellation during streaming / approval / a running command (process
+  tree killed), timeouts, tool failures and recovery, step and loop limits, provider
+  errors, compaction, redaction, persistence across restart, undo, document import with
+  page/line citations plus update and delete, web fetch policy and SSRF blocking, the
+  HTTP session guard, and provider adapters against canned responses.
+- Browser test (`tests/browser/ui_test.js`, Chromium): 27 checks against the real server:
+  streaming, live action rows, approval and denial, stop, document import and search,
+  citation rendering, activity log, reload, undo, phone width.
+- The Claude adapter was exercised against the real `anthropic` SDK with a mocked
+  transport (request shape and stream parsing), not against the live API.
+
+**Not tested**
+
+- **No real local model was run.** The build environment has no GPU and could not
+  download a model runtime. The Ollama and OpenAI-compatible adapters are verified
+  only against canned responses shaped like the documented APIs. `feura doctor`
+  performs the live check on your machine; treat a failure there as a bug to report.
+- **Nothing was run on Windows.** The Job Object launcher's structure layout and its
+  fail-closed path are tested, but the Win32 calls, PowerShell wrapper and Windows path
+  handling were written without a Windows machine.
+- The Docker sandbox was checked only by inspecting the generated `docker run` command.
+- Live web search against DuckDuckGo (parser tested on a hand-written fixture).
+- Real cloud APIs.
+
+## Limitations
+
+- Without Docker, an *approved* command can do anything your Windows account can.
+  Read the approval card.
+- The command classifier decides what is "read-only" from the text of the command. It
+  is conservative (anything unrecognised asks), but it is a heuristic, not a proof.
+- Small models make mistakes: malformed tool calls, wrong edits, premature "done". The
+  harness reports failures truthfully and supports undo, but it cannot make the model
+  smarter.
+- Prompt injection from web pages or files can still mislead the model within what it
+  is allowed to do without asking (reading workspace files, editing them, web search).
+- One workspace per running instance; single user; binds to loopback only.
+- Hard links and some Windows path edge cases are not specially detected.
+- Token counts are estimates until the model reports real numbers.
+
+## Troubleshooting
+
+- *"Model not ready"*: start Ollama, run `ollama pull qwen3.5:9b`, then
+  `python -m feura doctor`.
+- *Tool-call round trip fails in doctor*: update Ollama; try `think = false`
+  (the default) or the `qwen3:8b` fallback.
+- *Slow answers*: check `ollama ps` for `100% GPU`; lower `context_window`.
+- *"Open Feura from its launch link"*: use the full link printed in the terminal.
+- *Commands refused with a sandbox error*: see the message; either install Docker
+  Desktop or set `sandbox.allow_degraded = true`.
+
+Run the tests: `python -m pip install -r requirements-dev.txt` then `python -m pytest`.

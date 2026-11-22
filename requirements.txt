@@ -1,0 +1,8 @@
+# Runtime dependencies (all have Windows wheels; no compiler needed).
+starlette>=1.7,<2          # local HTTP API
+uvicorn>=0.54,<1           # ASGI server
+httpx2>=2.13,<3            # HTTP client for model runtimes and web tools
+pydantic>=2.13,<3          # config and tool-argument validation
+numpy>=2.0,<3              # vector math for semantic search
+pypdf>=6.0,<8              # PDF text extraction
+python-docx>=1.2,<2        # Word document text extraction

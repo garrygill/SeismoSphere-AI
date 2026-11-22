@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feura</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app" id="app">
+  <nav class="rail" aria-label="Conversations and sections">
+    <div class="rail-head">
+      <span class="wordmark">Feura</span>
+      <button class="rail-toggle" id="railClose" aria-label="Close menu">Close</button>
+    </div>
+    <button class="new-chat" id="newChat">New chat</button>
+    <ul class="chat-list" id="chatList" aria-label="Conversations"></ul>
+    <div class="rail-nav">
+      <button data-view="documents" id="navDocuments">Documents</button>
+      <button data-view="memory" id="navMemory">Memory</button>
+      <button data-view="activity" id="navActivity">Activity log</button>
+    </div>
+  </nav>
+
+  <main class="main">
+    <header class="bar">
+      <button class="rail-toggle" id="railOpen" aria-label="Open menu">Menu</button>
+      <h1 id="viewTitle">New chat</h1>
+      <div class="bar-state" id="barState"></div>
+      <button class="side-toggle" id="sideToggle">Status</button>
+    </header>
+
+    <section class="view" id="viewChat">
+      <div class="timeline" id="timeline" aria-live="polite"></div>
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="Ask a question or describe a task" aria-label="Message"></textarea>
+        <button type="submit" class="primary" id="send">Send</button>
+        <button type="button" class="stop" id="stop" hidden>Stop</button>
+      </form>
+    </section>
+
+    <section class="view page" id="viewDocuments" hidden>
+      <p class="lede">Feura looks passages up in these files when you ask about them. This is retrieval:
+        the files are indexed on this computer and the model itself is not retrained.</p>
+      <form class="row-form" id="importForm">
+        <label for="importPath">Folder or file on this computer</label>
+        <div class="row">
+          <input id="importPath" type="text" placeholder="C:\Users\you\Documents\project" autocomplete="off">
+          <button class="primary" type="submit">Import</button>
+        </div>
+      </form>
+      <div class="drop" id="drop">
+        <label for="fileInput">Or add files from the browser (PDF, Word, text, Markdown, code)</label>
+        <input id="fileInput" type="file" multiple>
+      </div>
+      <p class="hint" id="embedState"></p>
+      <div id="importList"></div>
+      <form class="row-form" id="searchForm">
+        <label for="searchQuery">Check what a question would find</label>
+        <div class="row">
+          <input id="searchQuery" type="text" placeholder="warranty period for the pump" autocomplete="off">
+          <button type="submit">Search documents</button>
+        </div>
+      </form>
+      <div id="searchResults"></div>
+    </section>
+
+    <section class="view page" id="viewMemory" hidden>
+      <p class="lede">Short notes Feura keeps about this workspace and gives the model at the start of each new chat.
+        The assistant can add notes; you can add or delete any of them.</p>
+      <form class="row-form" id="memoryForm">
+        <label for="memoryText">Add a note</label>
+        <div class="row">
+          <input id="memoryText" type="text" maxlength="600" placeholder="Tests run with pytest -q from the repo root" autocomplete="off">
+          <button class="primary" type="submit">Save note</button>
+        </div>
+      </form>
+      <div id="memoryList"></div>
+    </section>
+
+    <section class="view page" id="viewActivity" hidden>
+      <p class="lede">Every tool call the assistant attempted, with the permission decision and what actually happened.
+        Secrets are masked before anything is written here.</p>
+      <div class="table-wrap"><table class="log" id="activityTable"></table></div>
+    </section>
+  </main>
+
+  <aside class="side" id="side" aria-label="Status">
+    <section>
+      <h2>Tasks</h2>
+      <ul class="tasks" id="tasks"><li class="empty">No plan yet for this chat.</li></ul>
+    </section>
+    <section>
+      <h2>Context</h2>
+      <div class="meter" role="img" aria-label="Context window used"><span id="meterFill"></span></div>
+      <p class="hint" id="meterText">No request yet.</p>
+    </section>
+    <section>
+      <h2>Model</h2>
+      <p id="modelState">Checking…</p>
+      <label class="hint" for="providerSelect">Provider</label>
+      <select id="providerSelect"></select>
+    </section>
+    <section>
+      <h2>Terminal sandbox</h2>
+      <p id="sandboxState"></p>
+    </section>
+    <section>
+      <h2>Workspace</h2>
+      <p class="path" id="workspacePath"></p>
+      <p class="hint" id="grantState"></p>
+    </section>
+  </aside>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

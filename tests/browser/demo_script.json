@@ -1,0 +1,16 @@
+[
+ {"thinking": "The user wants a small script. Plan first, then look at the folder.", "text": "I'll plan this, then check the workspace.",
+  "tool_calls": [{"name": "update_tasks", "arguments": {"tasks": [{"text": "Inspect the workspace", "status": "in_progress"}, {"text": "Write greet.py", "status": "pending"}, {"text": "Run it to verify", "status": "pending"}]}},
+                 {"name": "list_dir", "arguments": {"path": "."}}]},
+ {"text": "The folder is empty. Writing the script and running it.",
+  "tool_calls": [{"name": "write_file", "arguments": {"path": "greet.py", "content": "def greet(name):\n    return f\"Hello, {name}!\"\n\nprint(greet(\"Feura\"))\n"}},
+                 {"name": "run_command", "arguments": {"command": "python3 greet.py"}}]},
+ {"text": "Done.\n\n- Created `greet.py` with a `greet(name)` function.\n- Ran it: the output was **Hello, Feura!**\n\n```python\nprint(greet(\"Feura\"))\n```\n",
+  "tool_calls": [{"name": "update_tasks", "arguments": {"tasks": [{"text": "Inspect the workspace", "status": "done"}, {"text": "Write greet.py", "status": "done"}, {"text": "Run it to verify", "status": "done"}]}}]},
+ {"text": "All three steps are complete."},
+ {"text": "This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested. This is a deliberately long answer so the stop button can be tested.", "delay": 0.08, "chunk": 6},
+ {"tool_calls": [{"name": "search_knowledge", "arguments": {"query": "Kestrel pump warranty"}}]},
+ {"text": "The Kestrel pump warranty is 18 months from delivery [source: pump-manual.md, lines 1-3]."},
+ {"tool_calls": [{"name": "delete_path", "arguments": {"path": "greet.py"}}]},
+ {"text": "I did not delete the file because you denied it."}
+]
