@@ -131,6 +131,74 @@ def test_windows_job_structures_have_the_documented_layout():
     assert info.JobMemoryLimit == 2048 * 1024 * 1024
 
 
+class FakeKernel32:
+    """Stands in for kernel32 with the nesting rule that matters to the launcher:
+    a process that is already in a job cannot join a job that has UI restrictions."""
+
+    def __init__(self, already_in_a_job: bool, nesting: bool = True) -> None:
+        self.already_in_a_job, self.nesting = already_in_a_job, nesting
+        self.jobs: dict[int, dict] = {}
+        self.assigned: int | None = None
+
+        def CreateJobObjectW(attributes, name):
+            handle = 100 + len(self.jobs)
+            self.jobs[handle] = {"limits": None, "ui": False, "closed": False}
+            return handle
+
+        def SetInformationJobObject(job, info_class, info, size):
+            from feura.sandbox import winlaunch as w
+            if info_class == w.JobObjectExtendedLimitInformation:
+                assert size == 144
+                self.jobs[job]["limits"] = info._obj.BasicLimitInformation.LimitFlags
+            elif info_class == w.JobObjectBasicUIRestrictions:
+                self.jobs[job]["ui"] = True
+            return 1
+
+        def AssignProcessToJobObject(job, process):
+            if self.already_in_a_job and (self.jobs[job]["ui"] or not self.nesting):
+                return 0
+            self.assigned = job
+            return 1
+
+        def CloseHandle(handle):
+            self.jobs[handle]["closed"] = True
+            return 1
+
+        self.CreateJobObjectW, self.SetInformationJobObject = CreateJobObjectW, SetInformationJobObject
+        self.AssignProcessToJobObject, self.CloseHandle = AssignProcessToJobObject, CloseHandle
+        self.GetCurrentProcess = lambda: -1
+
+
+def test_windows_job_is_created_with_ui_restrictions_when_the_process_is_in_no_job():
+    from feura.sandbox import winlaunch as w
+    k = FakeKernel32(already_in_a_job=False)
+    job = w.create_job(2048, 128, kernel32=k)
+    assert k.assigned == job and k.jobs[job]["ui"] and len(k.jobs) == 1
+    assert k.jobs[job]["limits"] & w.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+
+
+def test_windows_job_is_nested_without_ui_restrictions_when_started_from_a_venv():
+    """A venv's python.exe starts the interpreter inside a job of its own, so
+    the launcher is already in one. It must still end up contained."""
+    from feura.sandbox import winlaunch as w
+    k = FakeKernel32(already_in_a_job=True)
+    job = w.create_job(2048, 128, kernel32=k)
+    assert k.assigned == job and not k.jobs[job]["ui"]
+    limits = k.jobs[job]["limits"]
+    assert limits & w.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE and limits & w.JOB_OBJECT_LIMIT_JOB_MEMORY
+    assert limits & w.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+    refused = [h for h in k.jobs if h != job]
+    assert len(refused) == 1 and k.jobs[refused[0]]["closed"]      # the unusable job is not leaked
+
+
+def test_windows_job_failure_is_still_an_error_when_nesting_is_impossible():
+    from feura.sandbox import winlaunch as w
+    k = FakeKernel32(already_in_a_job=True, nesting=False)
+    with pytest.raises(OSError, match="AssignProcessToJobObject"):
+        w.create_job(2048, 128, kernel32=k)
+    assert k.assigned is None
+
+
 @posix
 def test_windows_launcher_fails_closed_without_a_job_object(tmp_path):
     """Off Windows the Job Object cannot be created, which exercises the

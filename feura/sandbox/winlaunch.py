@@ -85,8 +85,13 @@ def build_limits(memory_mb: int, max_processes: int) -> ExtendedLimitInformation
     return info
 
 
-def create_job(memory_mb: int, max_processes: int):
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+def _last_error() -> int:
+    return getattr(ctypes, "get_last_error", lambda: 0)()
+
+
+def create_job(memory_mb: int, max_processes: int, kernel32=None):
+    if kernel32 is None:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     kernel32.CreateJobObjectW.restype = HANDLE
     kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
     kernel32.SetInformationJobObject.restype = ctypes.c_int
@@ -94,19 +99,34 @@ def create_job(memory_mb: int, max_processes: int):
     kernel32.AssignProcessToJobObject.restype = ctypes.c_int
     kernel32.AssignProcessToJobObject.argtypes = [HANDLE, HANDLE]
     kernel32.GetCurrentProcess.restype = HANDLE
+    kernel32.CloseHandle.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [HANDLE]
 
-    job = kernel32.CreateJobObjectW(None, None)
-    if not job:
-        raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")  # type: ignore[attr-defined]
-    info = build_limits(memory_mb, max_processes)
-    if not kernel32.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)):
-        raise OSError(ctypes.get_last_error(), "SetInformationJobObject(limits) failed")  # type: ignore[attr-defined]
-    ui = UiRestrictions(UI_RESTRICTIONS)
-    # UI restrictions are best effort: some hosts (services, nested jobs) refuse them.
-    kernel32.SetInformationJobObject(job, JobObjectBasicUIRestrictions, ctypes.byref(ui), ctypes.sizeof(ui))
+    def new_job(ui_restrictions: bool):
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(_last_error(), "CreateJobObjectW failed")
+        info = build_limits(memory_mb, max_processes)
+        if not kernel32.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)):
+            raise OSError(_last_error(), "SetInformationJobObject(limits) failed")
+        if ui_restrictions:
+            ui = UiRestrictions(UI_RESTRICTIONS)
+            # UI restrictions are best effort: some hosts (services) refuse them.
+            kernel32.SetInformationJobObject(job, JobObjectBasicUIRestrictions, ctypes.byref(ui), ctypes.sizeof(ui))
+        return job
+
+    job = new_job(True)
+    if kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+        return job  # keep the handle open for the lifetime of this process
+    kernel32.CloseHandle(job)
+    # This process may already be in a job: a venv's python.exe and the py
+    # launcher both start the real interpreter inside one. Windows nests a
+    # second job only if that job has no UI restrictions, so retry without
+    # them. The limits and the tree kill, which are the containment, stay.
+    job = new_job(False)
     if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
-        raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")  # type: ignore[attr-defined]
-    return job  # keep the handle open for the lifetime of this process
+        raise OSError(_last_error(), "AssignProcessToJobObject failed")
+    return job
 
 
 def main() -> int:
