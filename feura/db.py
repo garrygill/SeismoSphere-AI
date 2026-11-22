@@ -171,6 +171,208 @@ CREATE TABLE IF NOT EXISTS embeddings(
 );
 """
 
+# ---- durable execution, permissions, results, helpers (added after 0.1) -----------
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS workers(
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL,             -- device | cloud
+    name TEXT NOT NULL DEFAULT '',
+    started_at REAL NOT NULL,
+    last_seen REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs(
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    state TEXT NOT NULL,            -- queued | running | waiting_input | waiting_approval | waiting_device |
+                                    -- paused | completed | failed | cancelled
+    trigger TEXT NOT NULL DEFAULT 'user',   -- user | retry | schedule | event | helper
+    idempotency_key TEXT UNIQUE,
+    owner TEXT,                     -- worker id holding the lease
+    location TEXT NOT NULL DEFAULT '',      -- where the last attempt ran
+    lease_until REAL NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    message_id INTEGER,             -- the user message this job answers
+    needs TEXT NOT NULL DEFAULT '', -- JSON: what a waiting job is waiting for
+    reason TEXT NOT NULL DEFAULT '',
+    helper_id TEXT,
+    grant_id TEXT,
+    event_id TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    finished_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_conv ON jobs(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
+
+CREATE TABLE IF NOT EXISTS job_events(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_job_events ON job_events(job_id, id);
+
+CREATE TABLE IF NOT EXISTS decisions(
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    job_id TEXT,
+    run_id TEXT,
+    call_id TEXT,
+    helper_id TEXT,
+    kind TEXT NOT NULL,             -- approval | scope | question | uncertain | needs_device | review
+    payload TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | answered | withdrawn
+    answer TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    answered_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_decisions_conv ON decisions(conversation_id, status);
+CREATE INDEX IF NOT EXISTS idx_decisions_call ON decisions(call_id);
+
+CREATE TABLE IF NOT EXISTS grants(
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    helper_id TEXT,
+    parent_id TEXT,                 -- a Helper's grant lives inside its parent task's grant
+    status TEXT NOT NULL DEFAULT 'active',    -- active | paused | revoked
+    summary TEXT NOT NULL DEFAULT '',         -- the task this permission was given for
+    scope TEXT NOT NULL DEFAULT '{}',
+    used TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL,
+    expires_at REAL,
+    revoked_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_grants_conv ON grants(conversation_id);
+
+CREATE TABLE IF NOT EXISTS operations(
+    id TEXT PRIMARY KEY,            -- stable per job + call, also sent to the provider as idempotency key
+    conversation_id TEXT NOT NULL,
+    job_id TEXT,
+    call_id TEXT,
+    helper_id TEXT,
+    tool TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,           -- prepared | started | confirmed | failed | unknown | undone
+    receipt TEXT NOT NULL DEFAULT '{}',
+    undo TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_operations_conv ON operations(conversation_id, created_at);
+
+CREATE TABLE IF NOT EXISTS artifacts(
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    kind TEXT NOT NULL,             -- checklist | document
+    title TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artifact_versions(
+    artifact_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,          -- JSON for checklists, Markdown for documents
+    author TEXT NOT NULL,           -- feura | user | helper:<id>
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'applied',   -- applied | proposed | declined
+    created_at REAL NOT NULL,
+    PRIMARY KEY(artifact_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS helpers(
+    id TEXT PRIMARY KEY,
+    parent_id TEXT NOT NULL,        -- the task it belongs to
+    conversation_id TEXT NOT NULL,  -- its own run history
+    name TEXT NOT NULL,
+    instruction TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',    -- draft | active | paused | ended
+    shape INTEGER NOT NULL DEFAULT 0,         -- which puff outline it wears
+    mode TEXT NOT NULL DEFAULT 'job',         -- job | standing
+    agreement TEXT NOT NULL DEFAULT '{}',
+    grant_id TEXT,
+    last_result TEXT NOT NULL DEFAULT '',
+    last_run_at REAL,
+    last_checked_at REAL,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedules(
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    helper_id TEXT,
+    rule TEXT NOT NULL,             -- JSON {"every": "week", "weekday": 4, "time": "16:00"}
+    timezone TEXT NOT NULL,
+    instruction TEXT NOT NULL,
+    notify TEXT NOT NULL DEFAULT 'in_app',
+    missed TEXT NOT NULL DEFAULT 'run_once',  -- run_once | skip
+    status TEXT NOT NULL DEFAULT 'active',    -- active | paused
+    next_run_at REAL,
+    last_run_at REAL,
+    last_outcome TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events(
+    id TEXT PRIMARY KEY,
+    helper_id TEXT NOT NULL,
+    source TEXT NOT NULL,           -- folder
+    dedupe TEXT NOT NULL,           -- same source content never queues twice for one Helper
+    payload TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'new',       -- new | running | done | ignored | waiting | cancelled
+    outcome TEXT NOT NULL DEFAULT '',
+    job_id TEXT,
+    created_at REAL NOT NULL,
+    processed_at REAL,
+    UNIQUE(helper_id, dedupe)
+);
+
+CREATE TABLE IF NOT EXISTS shares(
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,             -- file | link | text | email | image
+    title TEXT NOT NULL,
+    source_url TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',  -- workspace-relative file holding what was received
+    meta TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | submitted | discarded
+    claim TEXT NOT NULL DEFAULT '', -- binds a capture made before sign-in to one browser
+    conversation_id TEXT,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT,
+    helper_id TEXT,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    read_at REAL
+);
+
+CREATE TABLE IF NOT EXISTS integrations(
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,             -- email_smtp | folder
+    name TEXT NOT NULL,
+    config TEXT NOT NULL DEFAULT '{}',        -- never holds secrets
+    created_at REAL NOT NULL
+);
+"""
+
+# Columns added to tables that may already exist in a user's database.
+MIGRATIONS = [
+    ("conversations", "kind", "TEXT NOT NULL DEFAULT 'task'"),
+    ("conversations", "parent_id", "TEXT"),
+    ("conversations", "helper_id", "TEXT"),
+    ("conversations", "execution", "TEXT NOT NULL DEFAULT 'device'"),
+    ("conversations", "cloud_consent", "INTEGER NOT NULL DEFAULT 0"),
+    ("runs", "job_id", "TEXT"),
+    ("runs", "worker", "TEXT NOT NULL DEFAULT ''"),
+    ("runs", "location", "TEXT NOT NULL DEFAULT 'device'"),
+]
+
 FTS_SCHEMA = "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, tokenize='porter unicode61')"
 
 
@@ -190,6 +392,10 @@ class Store:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.executescript(SCHEMA)
+            for table, column, ddl in MIGRATIONS:
+                have = {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             try:
                 self._db.execute(FTS_SCHEMA)
                 self.fts_available = True
@@ -220,6 +426,20 @@ class Store:
     def transaction(self):
         return _Transaction(self)
 
+    def insert(self, table: str, **fields: Any) -> Any:
+        cols = ", ".join(fields)
+        marks = ", ".join("?" for _ in fields)
+        return self.execute(f"INSERT INTO {table}({cols}) VALUES({marks})", fields.values()).lastrowid
+
+    def update(self, table: str, row_id: Any, **fields: Any) -> int:
+        if not fields:
+            return 0
+        cols = ", ".join(f"{k}=?" for k in fields)
+        return self.execute(f"UPDATE {table} SET {cols} WHERE id=?", (*fields.values(), row_id)).rowcount
+
+    def get(self, table: str, row_id: Any) -> dict | None:
+        return self.one(f"SELECT * FROM {table} WHERE id=?", (row_id,))
+
     # ---- meta ----------------------------------------------------------------
 
     def get_meta(self, key: str, default: str | None = None) -> str | None:
@@ -244,7 +464,8 @@ class Store:
         return self.one("SELECT * FROM conversations WHERE id=?", (cid,))
 
     def list_conversations(self) -> list[dict]:
-        return self.query("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC")
+        return self.query("SELECT id,title,created_at,updated_at,execution FROM conversations "
+                          "WHERE kind='task' ORDER BY updated_at DESC")
 
     def update_conversation(self, cid: str, **fields: Any) -> None:
         if not fields:
@@ -255,7 +476,8 @@ class Store:
 
     def delete_conversation(self, cid: str) -> None:
         with self.transaction():
-            for table in ("messages", "runs", "actions", "seen_urls"):
+            for table in ("messages", "runs", "actions", "seen_urls", "jobs", "decisions", "grants", "operations",
+                          "notifications"):
                 self.execute(f"DELETE FROM {table} WHERE conversation_id=?", (cid,))
             self.execute("DELETE FROM conversations WHERE id=?", (cid,))
 
@@ -328,14 +550,16 @@ class Store:
     def list_runs(self, cid: str) -> list[dict]:
         return self.query("SELECT * FROM runs WHERE conversation_id=? ORDER BY started_at", (cid,))
 
-    def mark_interrupted_runs(self) -> int:
-        """Runs left 'running' by a crash or restart are reported as such."""
+    def mark_interrupted_runs(self, alive: Iterable[str] = ()) -> int:
+        """Attempts left 'running' by a worker that is gone are closed as
+        interrupted. Their job stays open and is continued by the next worker."""
+        alive = list(alive)
+        only_dead = f" AND worker NOT IN ({','.join('?' for _ in alive)})" if alive else ""
         cur = self.execute(
-            "UPDATE runs SET status='interrupted', reason='application stopped while this run was active', "
-            "finished_at=? WHERE status IN ('running','waiting_approval')",
-            (time.time(),),
-        )
-        self.execute("UPDATE actions SET status='interrupted' WHERE status='pending'")
+            f"UPDATE runs SET status='interrupted', reason='the worker stopped while this was running', finished_at=? "
+            f"WHERE status IN ('running','waiting_approval','waiting_input'){only_dead}", (time.time(), *alive))
+        self.execute("UPDATE actions SET status='interrupted' WHERE status='pending' AND run_id IN "
+                     "(SELECT id FROM runs WHERE status='interrupted')")
         return cur.rowcount
 
     # ---- action log ----------------------------------------------------------

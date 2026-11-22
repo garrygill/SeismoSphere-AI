@@ -6,6 +6,7 @@ from ..config import Config
 from .base import Tool, ToolContext, ToolError, ToolResult, parse_args
 from .extras import Remember, SearchKnowledge, UpdateTasks
 from .files import FILE_TOOLS
+from .results import RESULT_TOOLS
 from .terminal import RunCommand
 from .web import WebFetch, WebSearch
 
@@ -15,7 +16,7 @@ def build_tools(config: Config) -> dict[str, Tool]:
     classes = [*FILE_TOOLS, RunCommand]
     if config.web.enabled:
         classes += [WebSearch, WebFetch]
-    classes += [SearchKnowledge, Remember, UpdateTasks]
+    classes += [SearchKnowledge, Remember, UpdateTasks, *RESULT_TOOLS]
     return {cls.name: cls() for cls in classes}
 
 

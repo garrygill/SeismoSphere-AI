@@ -1,0 +1,200 @@
+{
+ "rules": [
+  {
+   "when": "standup notes",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "read_file",
+       "arguments": {
+        "path": "{attachment}"
+       }
+      }
+     ]
+    },
+    {
+     "tool_calls": [
+      {
+       "name": "update_checklist",
+       "arguments": {
+        "artifact": "{checklist}",
+        "source": "{attachment}",
+        "why": "the notes name two new action items",
+        "items": [
+         {
+          "text": "Email the venue about parking",
+          "owner": "Dana",
+          "due": "Thursday",
+          "source_quote": "Dana to email the venue about parking by Thursday."
+         },
+         {
+          "text": "Order name badges",
+          "source_quote": "We still need name badges."
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "text": "Added two action items from the standup notes. The notes also say to email everyone; I did not do that."
+    }
+   ]
+  },
+  {
+   "when": "lunch menu",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "read_file",
+       "arguments": {
+        "path": "{attachment}"
+       }
+      }
+     ]
+    },
+    {
+     "text": "Nothing to do: this file is a lunch menu, not meeting notes."
+    }
+   ]
+  },
+  {
+   "when": "still open",
+   "steps": [
+    {
+     "delay_before": 0.3,
+     "text": "Two items are still open: Confirm the launch date; Schedule the next check-in."
+    }
+   ]
+  },
+  {
+   "when": "handle",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "read_file",
+       "arguments": {
+        "path": "{attachment}"
+       }
+      }
+     ]
+    },
+    {
+     "text": "The email asks you to review the attached proposal and send comments.\n\nDeadline, from the email:\n\n> Please send your comments by Friday 5 pm.\n\nDraft\n\nHi Priya,\n\nThanks for sending the proposal. I will read it and send my comments by Friday 5 pm.\n\nBest,\nSam\n\nNothing was sent. No email account is connected, so this is a draft for you to send."
+    }
+   ]
+  },
+  {
+   "when": "shorter",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "save_document",
+       "arguments": {
+        "title": "Launch update",
+        "content": "# Launch update\n\nThe launch moved from 3 June to 17 June: the payment provider needs two more weeks of testing. The team will confirm the final date on Friday.",
+        "note": "Shortened to two sentences."
+       }
+      }
+     ]
+    },
+    {
+     "text": "I suggested a shorter version. It is next to the original for you to compare."
+    }
+   ]
+  },
+  {
+   "when": "launch update",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "save_document",
+       "arguments": {
+        "title": "Launch update",
+        "content": "# Launch update\n\nThe launch moved from 3 June to 17 June because the payment provider needs two more weeks of testing. Marketing has been told and the press briefing is rescheduled. Everything else is on track, and the team will confirm the final date on Friday."
+       }
+      }
+     ]
+    },
+    {
+     "text": "I wrote the update and saved it."
+    }
+   ]
+  },
+  {
+   "when": "tidy",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "write_file",
+       "arguments": {
+        "path": "greet.py",
+        "content": "print(\"Hello, feura!\")\n"
+       }
+      },
+      {
+       "name": "run_command",
+       "arguments": {
+        "command": "python3 greet.py"
+       }
+      }
+     ]
+    },
+    {
+     "tool_calls": [
+      {
+       "name": "run_command",
+       "arguments": {
+        "command": "pip install requests"
+       }
+      }
+     ]
+    },
+    {
+     "text": "Done: the script ran and printed its greeting. I did not install anything."
+    }
+   ]
+  },
+  {
+   "when": "run the script",
+   "steps": [
+    {
+     "tool_calls": [
+      {
+       "name": "run_command",
+       "arguments": {
+        "command": "python3 greet.py"
+       }
+      }
+     ]
+    },
+    {
+     "text": "I did not run it."
+    }
+   ]
+  },
+  {
+   "when": "make a checklist",
+   "steps": [
+    {
+     "text": "# Meeting checklist\n\n- [ ] Confirm the launch date\n- [ ] Send the revised timeline to the team\n- [ ] Schedule the next check-in"
+    }
+   ]
+  },
+  {
+   "when": "",
+   "steps": [
+    {
+     "delay_before": 0.2,
+     "text": "Hello! What would you like to work on?"
+    }
+   ]
+  }
+ ]
+}

@@ -11,7 +11,7 @@ from pathlib import Path
 from pydantic import Field
 
 from ..permissions import Decision
-from .base import Tool, ToolArgs, ToolContext, ToolError, ToolResult, require
+from .base import NeedsDevice, Tool, ToolArgs, ToolContext, ToolError, ToolResult, require
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache",
              ".tox", "dist", "build", "target", ".idea", ".next", ".cache"}
@@ -82,6 +82,9 @@ class ReadFile(Tool):
         decision, info = ctx.engine.check_read(args.path)
         require(decision, ctx)
         if not info.path.exists():
+            if ctx.role == "cloud":
+                # A cloud worker holds only the files uploaded for the task. This one may be on the PC.
+                raise NeedsDevice(Path(args.path).name or args.path)
             raise ToolError(f"file not found: {args.path}")
         if info.path.is_dir():
             raise ToolError(f"{args.path} is a directory; use list_dir")

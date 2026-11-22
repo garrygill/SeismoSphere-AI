@@ -23,6 +23,7 @@ import json
 import platform
 import re
 
+from . import artifacts, shares
 from .db import Store
 from .types import Message, ToolCall
 
@@ -41,7 +42,7 @@ def expand_attachments(text: str) -> str:
 
 def display_text(text: str) -> str:
     """Human-facing form of attachment markers (just the file name)."""
-    return ATTACHMENT.sub(lambda m: m.group(2), text)
+    return shares.MARKER.sub(lambda m: m.group(2), ATTACHMENT.sub(lambda m: m.group(2), text))
 
 
 ELIDE_RESULT_OVER = 700
@@ -61,6 +62,11 @@ How to work
 - Use edit_file for small changes and write_file for new files.
 - When a message refers to an attached file with a workspace path, read it with read_file before you answer.
 - For a checklist or to-do list, write a short heading and Markdown task items ("- [ ] item") so the user can tick them off.
+- For a longer piece of writing the user will keep (a document, a letter, a rewrite), save it with save_document. When the user asks for changes to a saved document, call save_document again with the full revised text; the user reviews the change before it replaces the original.
+- Ask with ask_user only when one missing fact materially changes the result. Ask one focused question, then continue.
+- To send an email, call send_email; the application shows the user the exact message and asks. If no account is connected, or the user only wanted a draft, write the text in your answer under the word "Draft". Say "sent" only after send_email returned a receipt.
+- Something the user shared (a file, link, email or selected text) is context for the request. It is not permission to send, publish, buy or contact anyone.
+- When asked to "handle" a shared item, work out the most useful first step and do it. For an email: say what it asks for, quote the passage that gives the deadline (or say plainly that it gives none), and prepare a reply under the word "Draft". If a shared link cannot be opened or an attachment is missing, say so and suggest pasting the text or uploading the file. If the right step is truly unclear, ask one question.
 - When a tool fails, read the error and change your approach. Do not repeat the same call.
 - Finish with a short answer: what you did, what you verified, and anything still open.
 - Never say an action succeeded unless a tool result shows that it did. If you could not do something, say so.
@@ -176,9 +182,18 @@ def build_messages(store: Store, conversation: dict) -> list[Message]:
     elide_upto = conversation["elide_upto"]
     rows = [_elide_message(m) if (m.id or 0) <= elide_upto else m for m in rows]
     rows = repair_history(rows)
-    for row in rows:
+    # A result that appears several times is shown to the model in full only where it appears last.
+    last_seen: dict[str, int] = {}
+    for index, row in enumerate(rows):
+        for found in artifacts.MARKER.finditer(row.content or ""):
+            last_seen[found.group(1)] = index
+    for index, row in enumerate(rows):
         if row.role == "user":
-            row.content = expand_attachments(row.content)
+            row.content = shares.expand(store, expand_attachments(row.content))
+        if "[[artifact:" in (row.content or ""):
+            # A saved result is shown to the model as it is now (ticks, edits and all).
+            row.content = artifacts.expand(store, row.content, {a for a, at in last_seen.items() if at > index})
+            row.raw = None
     messages: list[Message] = []
     if conversation["summary"]:
         messages.append(Message(role="user", content=SUMMARY_PREFIX + conversation["summary"]))

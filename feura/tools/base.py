@@ -23,6 +23,11 @@ class ToolError(Exception):
     """An expected tool failure, reported to the model as an error result."""
 
 
+class NeedsDevice(Exception):
+    """This step needs something only the user's PC has (a local file, the
+    terminal). A cloud worker raises it; the job then waits for the device."""
+
+
 @dataclass
 class ToolResult:
     ok: bool
@@ -58,6 +63,12 @@ class ToolContext:
     # grant the user created). Set by the harness, never by tool arguments.
     approved: bool = False
     emit: Callable[[dict], None] = lambda event: None
+    role: str = "device"            # device | cloud: where this attempt is running
+    job_id: str | None = None
+    helper_id: str | None = None
+    op_id: str = ""                 # stable id for this action, passed to providers as idempotency key
+    harness: Any = None
+    ask: Callable | None = None     # coroutine: put a question to the user and wait for the answer
 
 
 def clean_schema(model: type[BaseModel]) -> dict:
@@ -113,6 +124,13 @@ class Tool:
     description = ""
     Args: type[ToolArgs] = ToolArgs
     timeout: int | None = None
+    external = False                # acts outside this computer (sends, publishes): tracked as an operation
+    replay = "safe"                 # "ask": never re-run automatically after an interruption
+
+    async def reconcile(self, operation: dict, ctx: "ToolContext") -> str | dict:
+        """After an interruption: did this external action go through?
+        Return a receipt dict if confirmed, "not_done", or "unknown"."""
+        return "unknown"
 
     def spec(self) -> dict:
         return {"name": self.name, "description": self.description, "parameters": clean_schema(self.Args)}
@@ -126,6 +144,9 @@ class Tool:
 
     def display_args(self, args: ToolArgs) -> dict:
         return args.model_dump()
+
+    def provider_name(self, ctx: "ToolContext") -> str:
+        return "the service"
 
 
 def require(decision: Decision, ctx: ToolContext) -> None:

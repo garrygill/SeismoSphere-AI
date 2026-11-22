@@ -196,7 +196,9 @@ async function desktop(browser) {
   m = await submitAndMeasure(page);
   checkFlight('follow-up request', m, { count: 5 });
   await page.waitForFunction(() => document.querySelectorAll('.checklist').length === 2);
-  log(await page.locator('.turn').count() === 2 && (await page.locator('.count').last().textContent()) === '0 of 4 complete', 'the follow-up is a second turn in the same conversation with the updated list');
+  log(await page.locator('.turn').count() === 2 && (await page.locator('.count').last().textContent()) === '1 of 4 complete'
+    && (await page.locator('.count').first().textContent()) === '1 of 3 complete' && await page.locator('.turn').first().locator('input:disabled').count() === 3,
+    'the follow-up is a second turn: the revised list keeps the tick (1 of 4) and the earlier version stays visible, read-only');
   await page.waitForSelector('#chatSlot #composer:not([hidden])');
 
   // ---- 3. instant response: no loading line, nothing waits for the flight
@@ -264,13 +266,13 @@ async function desktop(browser) {
   // ---- 5b. the request never reaches the server: text and attachment preserved, Retry sends it
   await page.click('#homeLink');
   await write(page, 'Turn ', notes, 'into a checklist.');
-  await page.route('**/api/conversations/*/messages', (route) => route.abort());
+  await page.route('**/api/tasks', (route) => route.abort());          // a new request is created with one call
   await page.keyboard.press('Enter');
   await page.waitForSelector('.outcome.problem .retry');
   log((await page.textContent('.outcome .message')).startsWith('Your request was not sent')
     && await page.locator('.request .chip').count() === 1 && (await page.textContent('.request')).includes('into a checklist.'),
     'failed submission: the sentence and its attachment chip are preserved with a Retry button');
-  await page.unroute('**/api/conversations/*/messages');
+  await page.unroute('**/api/tasks');
   await page.click('.outcome .retry');
   await page.waitForSelector('.checklist', { timeout: 8000 });
   log(await page.locator('.turn').count() === 1 && await page.locator('.check').count() === 3, 'Retry sends the preserved request and the real result arrives');

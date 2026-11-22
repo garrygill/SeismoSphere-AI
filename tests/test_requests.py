@@ -5,8 +5,10 @@ import asyncio
 import pytest
 
 from conftest import drive, make_pdf, of_type, run
+from feura import artifacts
 from feura.checklist import count_tasks, toggle_task
 from feura.context import display_text, expand_attachments
+from feura.types import Message
 from test_server import H, client_for, events_of
 
 MARKER = "Turn [[file:attachments/Meeting notes.txt|Meeting notes.txt]] into a checklist."
@@ -54,7 +56,16 @@ def test_attached_file_is_read_by_the_agent(make_harness):
     stored = h.store.get_messages(conv["id"])
     assert stored[0].content == MARKER                                               # the marker itself is what is stored
     assert h.store.get_conversation(conv["id"])["title"] == "Turn Meeting notes.txt into a checklist."
-    assert of_type(events, "assistant_message")[-1]["text"] == CHECKLIST
+    # The task list in the reply is saved as a checklist result; the reply keeps a marker in its place.
+    reply = of_type(events, "assistant_message")[-1]["text"]
+    marker = artifacts.MARKER.search(reply)
+    assert marker and "- [ ]" not in reply
+    saved = artifacts.get(h.store, marker.group(1))
+    assert saved["kind"] == "checklist" and saved["title"] == "Meeting checklist"
+    assert [i["text"] for i in saved["content"]] == ["Confirm the launch date", "Send the revised timeline",
+                                                    "Schedule the next check-in"]
+    assert not any(i["done"] for i in saved["content"])
+    assert of_type(events, "artifact")[-1]["artifact_id"] == saved["id"]
     assert "task items" in h.store.get_conversation(conv["id"])["system_prompt"]
 
 
@@ -99,29 +110,39 @@ def test_checklist_state_is_stored_and_reaches_the_model(make_harness):
             await c.get(f"/api/runs/{started['run_id']}/events")
             detail = (await c.get(f"/api/conversations/{conv['id']}")).json()
             reply = [m for m in detail["messages"] if m["role"] == "assistant"][-1]
-            assert reply["content"] == CHECKLIST
+            assert len(detail["artifacts"]) == 1
+            checklist = detail["artifacts"][0]
+            marker = artifacts.MARKER.fullmatch(reply["content"])                     # the list itself lives in the result
+            assert marker and marker.group(1) == checklist["id"]
+            assert checklist["kind"] == "checklist" and [i["id"] for i in checklist["content"]] == ["i1", "i2", "i3"]
             epoch = h.store.get_conversation(conv["id"])["epoch"]
 
-            done = await c.patch(f"/api/messages/{reply['id']}/tasks", json={"index": 1, "checked": True}, headers=H)
-            assert done.json() == {"done": 1, "total": 3}
-            assert "- [x] Send the revised timeline" in h.store.get_message(reply["id"])["content"]
+            base = f"/api/artifacts/{checklist['id']}/items"
+            done = await c.patch(f"{base}/i2", json={"done": True}, headers=H)
+            assert done.status_code == 200 and done.json()["item"]["done"] is True
+            assert done.json()["item"]["text"] == "Send the revised timeline"
+            assert done.json()["item"]["user_edited_at"] is None                        # a tick is not an edit of the text
+            stored = artifacts.get(h.store, checklist["id"])
+            assert [i["done"] for i in stored["content"]] == [False, True, False]
             assert h.store.get_conversation(conv["id"])["epoch"] == epoch + 1        # edited history: new epoch
-            assert (await c.patch(f"/api/messages/{reply['id']}/tasks", json={"index": 9, "checked": True}, headers=H)).status_code == 404
-            user_id = detail["messages"][0]["id"]
-            assert (await c.patch(f"/api/messages/{user_id}/tasks", json={"index": 0, "checked": True}, headers=H)).status_code == 404
-            assert (await c.patch(f"/api/messages/{reply['id']}/tasks", json={"index": 0, "checked": True})).status_code == 403
+            assert (await c.patch(f"{base}/i9", json={"done": True}, headers=H)).status_code == 404
+            assert (await c.patch("/api/artifacts/a_missing/items/i1", json={"done": True}, headers=H)).status_code == 404
+            assert (await c.patch(f"{base}/i1", json={"done": True})).status_code == 403   # needs the session header
 
             follow = (await c.post(f"/api/conversations/{conv['id']}/messages", json={"text": "what is left?"}, headers=H)).json()
             await c.get(f"/api/runs/{follow['run_id']}/events")
             seen = [m.content for m in provider.requests[-1]["messages"] if m.role == "assistant"][-1]
             assert "- [x] Send the revised timeline" in seen                          # the model sees the ticked item
-            reloaded = (await c.get(f"/api/conversations/{conv['id']}")).json()
-            assert "- [x] Send" in [m for m in reloaded["messages"] if m["id"] == reply["id"]][0]["content"]
+            assert "- [ ] Confirm the launch date" in seen and "[[artifact:" not in seen
+            reloaded = (await c.get(f"/api/conversations/{conv['id']}")).json()        # a refresh shows the same state
+            assert [i["done"] for i in reloaded["artifacts"][0]["content"]] == [False, True, False]
 
     run(scenario())
 
 
-def test_checklist_cannot_change_while_a_request_is_running(make_harness):
+def test_checklist_can_be_ticked_while_a_request_is_running(make_harness):
+    """The checklist is its own stored result now, so ticking it does not
+    have to wait for the request in progress."""
     h, _ = make_harness([{"text": CHECKLIST}, {"text": "slow " * 60, "delay": 0.03, "chunk": 5}])
 
     async def scenario():
@@ -129,10 +150,39 @@ def test_checklist_cannot_change_while_a_request_is_running(make_harness):
             conv = (await c.post("/api/conversations", json={}, headers=H)).json()
             first = (await c.post(f"/api/conversations/{conv['id']}/messages", json={"text": "make a list"}, headers=H)).json()
             await c.get(f"/api/runs/{first['run_id']}/events")
-            reply = [m for m in (await c.get(f"/api/conversations/{conv['id']}")).json()["messages"] if m["role"] == "assistant"][0]
+            checklist = (await c.get(f"/api/conversations/{conv['id']}")).json()["artifacts"][0]
             second = (await c.post(f"/api/conversations/{conv['id']}/messages", json={"text": "talk"}, headers=H)).json()
-            busy = await c.patch(f"/api/messages/{reply['id']}/tasks", json={"index": 0, "checked": True}, headers=H)
-            assert busy.status_code == 409 and "- [ ] Confirm" in h.store.get_message(reply["id"])["content"]
+            assert conv["id"] in h.active
+            ticked = await c.patch(f"/api/artifacts/{checklist['id']}/items/i1", json={"done": True}, headers=H)
+            assert ticked.status_code == 200
+            assert artifacts.get(h.store, checklist["id"])["content"][0]["done"] is True
+            await c.post(f"/api/runs/{second['run_id']}/cancel", json={}, headers=H)
+            await c.get(f"/api/runs/{second['run_id']}/events")
+
+    run(scenario())
+
+
+def test_legacy_inline_checklist_messages_still_work(make_harness):
+    """Replies stored before checklists became results keep their list inside
+    the message; ticking those still goes through the message endpoint."""
+    h, _ = make_harness([{"text": "slow " * 60, "delay": 0.03, "chunk": 5}])
+    conv = h.store.create_conversation(str(h.workspace))
+    h.store.add_message(conv["id"], Message(role="user", content="make a list"))
+    mid = h.store.add_message(conv["id"], Message(role="assistant", content=CHECKLIST))
+    epoch = h.store.get_conversation(conv["id"])["epoch"]
+
+    async def scenario():
+        async with client_for(h) as c:
+            done = await c.patch(f"/api/messages/{mid}/tasks", json={"index": 1, "checked": True}, headers=H)
+            assert done.json() == {"done": 1, "total": 3}
+            assert "- [x] Send the revised timeline" in h.store.get_message(mid)["content"]
+            assert h.store.get_conversation(conv["id"])["epoch"] == epoch + 1
+            assert (await c.patch(f"/api/messages/{mid}/tasks", json={"index": 9, "checked": True}, headers=H)).status_code == 404
+            assert (await c.patch(f"/api/messages/{mid}/tasks", json={"index": 0, "checked": True})).status_code == 403
+            assert (await c.get(f"/api/conversations/{conv['id']}")).json()["artifacts"] == []   # nothing was converted
+            second = (await c.post(f"/api/conversations/{conv['id']}/messages", json={"text": "talk"}, headers=H)).json()
+            busy = await c.patch(f"/api/messages/{mid}/tasks", json={"index": 0, "checked": True}, headers=H)
+            assert busy.status_code == 409 and "- [ ] Confirm" in h.store.get_message(mid)["content"]
             await c.post(f"/api/runs/{second['run_id']}/cancel", json={}, headers=H)
             await c.get(f"/api/runs/{second['run_id']}/events")
 

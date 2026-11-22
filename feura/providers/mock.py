@@ -20,6 +20,7 @@ that request. Rule steps additionally understand:
   delay_before  seconds of silence before the reply starts (a slow model)
   times         with ``error``: fail this many times, then move on (for retry)
   "{attachment}" inside tool-call arguments: the path of the attached file
+  "{checklist}"  inside tool-call arguments: the id of the checklist shown in the request
 """
 
 from __future__ import annotations
@@ -118,6 +119,9 @@ class MockProvider(Provider):
             found = re.search(r'workspace path: "([^"]+)"', request)
             if found and step.get("tool_calls"):
                 step = json.loads(json.dumps(step).replace("{attachment}", found.group(1).replace('"', '\\"')))
+            listed = re.search(r'\(checklist "[^"]*", id ([a-z0-9_]+)\)', request)
+            if listed and step.get("tool_calls"):          # "{checklist}": the checklist the request shows
+                step = json.loads(json.dumps(step).replace("{checklist}", listed.group(1)))
             return step
         return {"text": "(scripted provider: no rule matches this request)"}
 

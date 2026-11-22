@@ -20,7 +20,8 @@ const MAX_FLYING = 160;       // longer requests switch directly
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const state = { view: "home", convId: null, pending: false, session: 0, abort: null, status: null, usage: null,
-                savedRange: null, pollTimer: null, turn: null };
+                savedRange: null, pollTimer: null, turn: null, give: null, autonomy: null,
+                task: null, artifacts: new Map(), searchTimer: null };
 
 const field = $("field");
 const composer = $("composer");
@@ -55,6 +56,7 @@ const ICONS = {
           ["circle", { class: "eye", cx: "10.1", cy: "10.6", r: "1.25" }], ["circle", { class: "eye", cx: "14.3", cy: "10.2", r: "1.25" }]],
   file: [["path", { d: "M7 3.5h6.5L18 8v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" }], ["path", { d: "M13.5 3.5V8H18" }]],
   arrow: [["path", { d: "M7 17 17 7M9 7h8v8" }]],
+  share: [["path", { d: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.2 1.2" }], ["path", { d: "M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.2-1.2" }]],
   list: [["path", { d: "M3.5 6.5l1.6 1.6L8 5M3.5 12.5l1.6 1.6L8 11M3.5 18.5l1.6 1.6L8 17M11.5 6.5h9M11.5 12.5h9M11.5 18.5h9" }]],
 };
 
@@ -80,8 +82,9 @@ function actionButton(label, cls) {
 
 // ---- a request: words and attachment chips ------------------------------------------
 
-// An attached file travels inside the sentence as [[file:PATH|NAME]].
-const MARKER = /\[\[file:([^|\]\n]+)\|([^\]\n]+)\]\]/g;
+// An attached file travels inside the sentence as [[file:PATH|NAME]]; an item
+// given to Feura (an email, link, selected text or file) as [[share:ID|NAME]].
+const MARKER = /\[\[(file|share):([^|\]\n]+)\|([^\]\n]+)\]\]/g;
 
 function parseRequest(text) {
   const tokens = [];
@@ -96,18 +99,33 @@ function parseRequest(text) {
   MARKER.lastIndex = 0;
   while ((match = MARKER.exec(text)) !== null) {
     pushText(text.slice(last, match.index));
-    tokens.push({ kind: "chip", path: match[1], name: match[2] });
+    tokens.push({ kind: "chip", type: match[1], path: match[2], name: match[3] });
     last = match.index + match[0].length;
   }
   pushText(text.slice(last));
   return tokens;
 }
 
-function chipNode(path, name) {
+function chipNode(path, name, type) {
   const chip = el("span", "chip");
   chip.dataset.path = path;
   chip.dataset.name = name;
-  chip.append(icon("file"), el("span", "name", name));
+  chip.dataset.type = type || "file";
+  chip.append(icon(type === "share" ? "share" : "file"), el("span", "name", name));
+  if (type === "share") {
+    // A shared item can always be looked at: the chip opens exactly what was shared.
+    chip.classList.add("opens");
+    chip.tabIndex = 0;
+    chip.setAttribute("role", "button");
+    chip.setAttribute("aria-label", `Show what was shared: ${name}`);
+    const open = (event) => {
+      if (event.target.closest(".chip-remove")) return;
+      event.preventDefault();
+      previewShare(path, chip);
+    };
+    chip.addEventListener("click", open);
+    chip.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") open(event); });
+  }
   return chip;
 }
 
@@ -117,7 +135,7 @@ function renderRequest(target, text) {
   const moving = [];
   for (const token of parseRequest(text)) {
     if (token.kind === "space") { target.append(token.text); continue; }
-    const node = token.kind === "chip" ? chipNode(token.path, token.name) : el("span", "w", token.text);
+    const node = token.kind === "chip" ? chipNode(token.path, token.name, token.type) : el("span", "w", token.text);
     target.append(node);
     moving.push(node);
   }
@@ -191,12 +209,25 @@ function taskItem(list, mark, text, index, messageId) {
   return item;
 }
 
+const ARTIFACT_LINE = /^\s*\[\[artifact:([a-z0-9_]+)(?:#(\d+))?\]\]\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function tableCells(line) {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+}
+
 function renderMarkdown(target, source, messageId) {
   target.replaceChildren();
   const lines = (source || "").split("\n");
   let i = 0, list = null, checklist = null, para = [], taskIndex = 0;
   const flush = () => {
-    if (para.length) { const p = el("p"); inline(p, para.join("\n")); target.append(p); para = []; }
+    if (!para.length) return;
+    const text = para.join("\n");
+    // A draft is labelled as one: it is text Feura wrote, not something it sent.
+    const p = /^\**draft\**:?$/i.test(text.trim()) ? el("p", "tag", "Draft") : el("p");
+    if (!p.classList.contains("tag")) inline(p, text);
+    target.append(p);
+    para = [];
   };
   const closeChecklist = () => { if (checklist) { updateCount(checklist); checklist = null; } };
   while (i < lines.length) {
@@ -213,9 +244,35 @@ function renderMarkdown(target, source, messageId) {
       const pre = el("pre"); pre.append(el("code", "", code.join("\n"))); target.append(pre);
       continue;
     }
+    const saved = ARTIFACT_LINE.exec(line);
+    if (saved) {                                         // a saved result: checklist or document
+      flush(); list = null; closeChecklist();
+      target.append(artifactSlot(saved[1], saved[2]));
+      i++;
+      continue;
+    }
+    if (line.includes("|") && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+      flush(); list = null; closeChecklist();
+      const wrap = el("div", "table-wrap");
+      const table = el("table", "grid");
+      const head = el("tr");
+      tableCells(line).forEach((cell) => { const th = el("th"); inline(th, cell); head.append(th); });
+      table.append(head);
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        const row = el("tr");
+        tableCells(lines[i]).forEach((cell) => { const td = el("td"); inline(td, cell); row.append(td); });
+        table.append(row);
+        i++;
+      }
+      wrap.append(table);
+      target.append(wrap);
+      continue;
+    }
     const task = TASK.exec(line);
     const heading = /^(#{1,4})\s+(.*)$/.exec(line);
     const bullet = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    const quote = /^\s*>\s?(.*)$/.exec(line);
     if (task) {
       flush(); list = null;
       if (!checklist) {
@@ -229,6 +286,13 @@ function renderMarkdown(target, source, messageId) {
       const h = el(heading[1].length === 1 ? "h2" : heading[1].length === 2 ? "h3" : "h4");
       inline(h, heading[2]);
       target.append(h);
+    } else if (quote) {
+      flush(); list = null; closeChecklist();
+      const last = target.lastElementChild;
+      const box = last && last.tagName === "BLOCKQUOTE" ? last : el("blockquote", "quote");
+      if (box !== last) target.append(box);
+      if (box.childNodes.length) box.append("\n");
+      inline(box, quote[1]);
     } else if (bullet) {
       flush(); closeChecklist();
       const ordered = /^\s*\d/.test(line);
@@ -277,7 +341,7 @@ function readField() {
         text += value;
       } else if (child.classList && child.classList.contains("chip")) {
         rects.push(child.getBoundingClientRect());
-        text += `[[file:${child.dataset.path}|${child.dataset.name}]]`;
+        text += `[[${child.dataset.type || "file"}:${child.dataset.path}|${child.dataset.name}]]`;
       } else if (child.nodeName === "BR") {
         text += "\n";
       } else {
@@ -316,21 +380,75 @@ function insertAtCaret(nodes) {
   state.savedRange = after.cloneRange();
 }
 
+// A chip on the writing line: part of the sentence, and removable.
+function composerChip(attachment) {
+  const chip = chipNode(attachment.path, attachment.name, attachment.type);
+  chip.setAttribute("contenteditable", "false");
+  // Removable by keyboard (Backspace, like any character) and by this button.
+  const remove = el("button", "chip-remove", "×");
+  remove.type = "button";
+  remove.setAttribute("aria-label", `Remove ${attachment.name}`);
+  remove.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    removeChip(chip);
+  });
+  chip.append(remove);
+  return chip;
+}
+
 function insertChip(attachment) {
   const range = caretRange();
   const before = document.createRange();
   before.selectNodeContents(field);
   before.setEnd(range.startContainer, range.startOffset);
-  const chip = chipNode(attachment.path, attachment.name);
-  chip.setAttribute("contenteditable", "false");
+  const chip = composerChip(attachment);
   const nodes = [chip, document.createTextNode(" ")];
   if (/\S$/.test(before.toString())) nodes.unshift(document.createTextNode(" "));
   field.focus({ preventScroll: true });
   insertAtCaret(nodes);
 }
 
+function removeChip(chip) {
+  const name = chip.dataset.name;
+  if (chip.dataset.type === "share" && (!state.give || state.give.id !== chip.dataset.path)) {
+    api(`/api/shares/${chip.dataset.path}`, { method: "DELETE" }).catch(() => {});   // nothing was sent: forget it
+  }
+  chip.remove();
+  if (!field.textContent.trim() && !field.querySelector(".chip")) field.replaceChildren();
+  field.focus({ preventScroll: true });
+  composerNote(`${name} removed.`);
+  announce(`${name} removed`);
+}
+
+const SHARE_NOTES = {
+  link: "Link added", email_link: "Link to an email added", text: "Selected text added", email: "Full email added",
+  email_excerpt: "Selected text from an email added", image: "Image added", file: "File added",
+};
+
+// Keep something the user gave (a link, pasted text, an email file) as a shared item.
+async function captureShare(request, label) {
+  composerNote(`Adding ${label}…`);
+  try {
+    const data = await api(request.path, request.options);
+    insertChip({ path: data.share.id, name: data.share.title, type: "share" });
+    const note = SHARE_NOTES[data.share.kind] || "Added";
+    composerNote(`${note}. Select it to see exactly what Feura received.`);
+    announce(note);
+    return data.share;
+  } catch (err) {
+    composerNote(`${label} was not added: ${err.message}.`, true);
+    announce(`${label} was not added: ${err.message}`, true);
+    return null;
+  }
+}
+
 async function attachFiles(files) {
   for (const file of files) {
+    if (/\.eml$/i.test(file.name) || /^image\//.test(file.type)) {
+      await captureShare({ path: `/api/shares/file?name=${encodeURIComponent(file.name)}`, options: { method: "POST", raw: file } }, file.name);
+      continue;
+    }
     composerNote(`Attaching ${file.name}…`);
     try {
       const attachment = await api(`/api/attachments?name=${encodeURIComponent(file.name)}`, { method: "POST", raw: file });
@@ -403,19 +521,29 @@ function fly(firstRects, moving, scrolled) {
 
 const STATE_WORDS = {
   ok: "done", running: "running", waiting: "waiting for you", error: "failed", timeout: "timed out",
-  blocked: "blocked by policy", denied: "you denied this", invalid: "invalid call", cancelled: "stopped",
+  blocked: "blocked by policy", denied: "you said no", invalid: "invalid call", cancelled: "stopped",
   failed: "failed", interrupted: "interrupted", stopped: "stopped", pending: "pending", not_run: "not run",
+  unknown: "outcome unknown",
 };
 const DECISIONS = {
   auto_allowed: "ran without asking (allowed by policy)", approved: "you approved this",
-  approved_by_grant: "allowed by your earlier choice for this chat", denied: "you denied this",
+  approved_by_grant: "allowed by your earlier choice for this chat", denied: "you said no",
   blocked: "blocked by policy", invalid: "rejected before running",
+  allowed_by_permission: "covered by the permission you gave this task", confirmed_earlier: "already done; not repeated",
+  confirmed_by_user: "you confirmed it went through", held: "not repeated: the outcome could not be confirmed",
+  not_repeated: "not repeated after an interruption",
 };
 const RUN_WORDS = {
   failed: "This request failed", cancelled: "You stopped this request", interrupted: "This request was interrupted",
   limit_reached: "This request stopped at a limit", stopped: "This request was stopped", refused: "The model declined this request",
+  paused: "Paused",
 };
-const BAD_STATES = new Set(["error", "timeout", "blocked", "denied", "invalid", "failed", "interrupted", "cancelled", "stopped"]);
+const JOB_WORDS = {
+  queued: "Queued…", running: "Working…", waiting_input: "Waiting for your answer", waiting_approval: "Waiting for your approval",
+  waiting_device: "Waiting for your PC", paused: "Paused",
+};
+const SETTLED = new Set(["completed", "failed", "cancelled", "paused"]);
+const BAD_STATES = new Set(["error", "timeout", "blocked", "denied", "invalid", "failed", "interrupted", "cancelled", "stopped", "unknown"]);
 
 function addTurn(text, fresh) {
   const root = el("article", "turn");
@@ -427,11 +555,14 @@ function addTurn(text, fresh) {
   speaker.append(icon("ghost"), "Feura");
   speaker.hidden = true;
   const blocks = el("div", "blocks");
+  const results = el("div", "results");
   const status = el("p", "status");
   const statusText = el("span", "text");
+  const pause = el("button", "pause", "Pause");
+  pause.type = "button";
   const stop = el("button", "stop", "Stop");
   stop.type = "button";
-  status.append(icon("ghost"), statusText, stop);
+  status.append(icon("ghost"), statusText, pause, stop);
   status.hidden = true;
   const steps = el("details", "steps");
   const stepsSummary = el("summary");
@@ -440,17 +571,22 @@ function addTurn(text, fresh) {
   steps.hidden = true;
   const outcome = el("div", "outcome");
   outcome.hidden = true;
-  reply.append(speaker, blocks, status, steps, outcome);
+  reply.append(speaker, blocks, results, status, steps, outcome);
   root.append(label, request, reply);
   if (fresh && !reduced()) label.classList.add("appear");
-  const turn = { root, request, moving, speaker, blocks, status, statusText, steps, stepsSummary, plan, outcome, text,
-                 unsent: Boolean(fresh), pending: false, shown: false, wanted: "", timer: null, rows: new Map(), runId: null };
-  stop.addEventListener("click", async () => {
-    if (!turn.runId) return;
-    stop.disabled = true;
-    try { await api(`/api/runs/${turn.runId}/cancel`, { method: "POST", body: {} }); }
-    catch (err) { announce(`Could not stop: ${err.message}`, true); stop.disabled = false; }
+  const key = fresh ? (window.crypto.randomUUID ? window.crypto.randomUUID() : `k${Date.now()}${Math.random()}`) : null;
+  const turn = { root, request, moving, speaker, blocks, results, status, statusText, steps, stepsSummary, plan, outcome, text,
+                 unsent: Boolean(fresh), pending: false, shown: false, wanted: "", timer: null, rows: new Map(), jobId: null,
+                 jobState: "", key, send: null, replayUntil: 0, pendingIds: new Set(), pause, stop };
+  const control = (button, what) => button.addEventListener("click", async () => {
+    if (!turn.jobId) return;
+    button.disabled = true;
+    try { await api(`/api/jobs/${turn.jobId}/${what}`, { method: "POST", body: {} }); }
+    catch (err) { announce(`Could not ${what}: ${err.message}`, true); }
+    button.disabled = false;
   });
+  control(stop, "stop");
+  control(pause, "pause");
   $("turns").append(root);
   return turn;
 }
@@ -598,45 +734,8 @@ function renderPlan(turn, items) {
   refreshSteps(turn);
 }
 
-function holdCard(approval) {
-  const card = el("div", "hold");
-  card.dataset.approvalId = approval.approval_id;
-  card.append(el("h3", "", "Waiting for your approval"), el("p", "", `The assistant wants to ${approval.reason}.`));
-  if (approval.details && approval.details.length) {
-    const list = el("ul");
-    approval.details.forEach((detail) => list.append(el("li", "", `This ${detail}.`)));
-    card.append(list);
-  }
-  const shown = approval.args && typeof approval.args.command === "string"
-    ? approval.args.command : JSON.stringify(approval.args, null, 2);
-  card.append(el("pre", "", `${approval.tool}\n${shown}`));
-  const buttons = el("div", "buttons");
-  const decide = async (decision, scope) => {
-    buttons.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-    try { await api(`/api/approvals/${approval.approval_id}`, { method: "POST", body: { decision, scope } }); }
-    catch (err) { card.append(el("p", "note warning", err.message)); }
-  };
-  const once = el("button", "send", "Approve once");
-  once.type = "button";
-  once.addEventListener("click", () => decide("approve", "once"));
-  buttons.append(once);
-  if (approval.can_remember) {
-    const chat = el("button", "plain-button", "Allow for this chat");
-    chat.type = "button";
-    chat.title = "Do not ask again for this exact action in this chat (until feura restarts)";
-    chat.addEventListener("click", () => decide("approve", "conversation"));
-    buttons.append(chat);
-  }
-  const deny = el("button", "plain-button deny", "Deny");
-  deny.type = "button";
-  deny.addEventListener("click", () => decide("deny", "once"));
-  buttons.append(deny);
-  card.append(buttons);
-  return card;
-}
-
-// What a request ended with, when that needs saying: a failure with Retry,
-// or file changes that can be undone.
+// What a request ended with, when that needs saying: a failure with Retry, a
+// pause with Resume, or file changes that can be undone.
 function setOutcome(turn, run, canRetry) {
   const box = turn.outcome;
   box.replaceChildren();
@@ -653,7 +752,12 @@ function setOutcome(turn, run, canRetry) {
   if (changed) text += ` ${changed} file change${changed === 1 ? "" : "s"} can be undone.`;
   const message = el("span", "message", text.trim());
   box.append(message);
-  if (problem && canRetry && ["failed", "interrupted", "cancelled", "stopped", "unsent"].includes(run.status)) {
+  if (problem && canRetry && run.status === "paused" && turn.jobId) {
+    const resume = el("button", "retry", "Resume");
+    resume.type = "button";
+    resume.addEventListener("click", () => resumeTurn(turn));
+    box.append(resume);
+  } else if (problem && canRetry && ["failed", "interrupted", "cancelled", "stopped", "unsent"].includes(run.status)) {
     const retry = el("button", "retry", "Retry");
     retry.type = "button";
     retry.addEventListener("click", () => retryTurn(turn));
@@ -691,6 +795,7 @@ function endPending() {
   sendButton.classList.remove("pressed");
   sendButton.disabled = false;
   setEditable(true);
+  $("chatSlot").style.minHeight = "";
   if (state.view !== "chat") return;
   placeComposer("chat");
   const wasHidden = composer.hidden;
@@ -704,6 +809,7 @@ function endPending() {
 }
 
 // Enter and the Send button both arrive here through the form's submit event.
+// Enter and the Send button both arrive here through the form's submit event.
 function submit() {
   if (state.pending) return;                 // one request at a time
   const read = readField();
@@ -712,14 +818,35 @@ function submit() {
   composerNote("");
   field.replaceChildren();                   // the sentence lifts off the writing line
   const fromHome = state.view === "home";
-  const leaving = (fromHome ? [$("homeTitle"), composer, $("recent")] : [composer])
+  const leaving = (fromHome ? [$("homeTitle"), composer, $("recent"), $("giveInfo")] : [composer])
     .filter((node) => node && !node.hidden)
     .map((node) => ({ rect: node.getBoundingClientRect(), copy: reduced() ? null : node.cloneNode(true) }));
   const scrollBefore = window.scrollY;
+  const give = state.give;
+  const scope = state.autonomy;              // set only by "Allow and start" in the permission sheet
+  state.give = null;
+  state.autonomy = null;
+  closeSheet();
 
-  if (fromHome) { $("turns").replaceChildren(); state.convId = null; showView("chat"); }
+  if (fromHome) { $("turns").replaceChildren(); $("taskMeta").replaceChildren(); state.convId = null; showView("chat"); }
+  // Hold the writing line's space while it is away, so the page never jumps under the sentence in flight.
+  else $("chatSlot").style.minHeight = `${composer.offsetHeight + parseFloat(window.getComputedStyle(composer).marginTop)}px`;
   composer.hidden = true;
   const turn = addTurn(read.text, true);
+  if (give && read.text.includes(`[[share:${give.id}|`)) {
+    // One shared item, one task: the server returns the same task if this is sent twice.
+    turn.send = async () => {
+      const data = await api(`/api/shares/${give.id}/send`, { method: "POST", body: { text: read.text } });
+      state.convId = data.conversation_id;
+      return data;
+    };
+  } else if (scope) {
+    turn.send = async () => {
+      if (!state.convId) state.convId = (await api("/api/conversations", { method: "POST", body: {} })).id;
+      return api(`/api/conversations/${state.convId}/permission`,
+        { method: "POST", body: { text: read.text, scope, confirm: "allow_and_start" } });
+    };
+  }
   turn.root.scrollIntoView({ block: "nearest" });
   const scrolled = window.scrollY - scrollBefore;
 
@@ -728,21 +855,31 @@ function submit() {
   dispatch(turn);
 }
 
-async function dispatch(turn) {
+async function dispatch(turn, resume) {
   const session = state.session;
   state.turn = turn;
   turn.pending = true;
   turn.outcome.hidden = true;
   turn.wanted = "Thinking…";
   turn.timer = window.setTimeout(() => showStatus(turn), STATUS_DELAY_MS);
-  announce("Request sent");
+  if (!resume) announce("Request sent");
   try {
-    if (!state.convId) state.convId = (await api("/api/conversations", { method: "POST", body: {} })).id;
-    const data = turn.unsent
-      ? await api(`/api/conversations/${state.convId}/messages`, { method: "POST", body: { text: turn.text } })
-      : await api(`/api/conversations/${state.convId}/retry`, { method: "POST", body: {} });
+    let data;
+    if (resume) {
+      await api(`/api/jobs/${turn.jobId}/resume`, { method: "POST", body: {} });
+      data = { job_id: turn.jobId, after: turn.lastSeq || 0 };
+    } else if (turn.unsent && turn.send) {
+      data = await turn.send();
+    } else if (turn.unsent && !state.convId) {
+      data = await api("/api/tasks", { method: "POST", body: { text: turn.text, idempotency_key: turn.key } });
+      state.convId = data.conversation_id;
+    } else if (turn.unsent) {
+      data = await api(`/api/conversations/${state.convId}/messages`, { method: "POST", body: { text: turn.text, idempotency_key: turn.key } });
+    } else {
+      data = await api(`/api/conversations/${state.convId}/retry`, { method: "POST", body: {} });
+    }
     turn.unsent = false;
-    await followRun(data.run_id, turn, -1);
+    await followJob(data.job_id, turn, data.after || 0);
   } catch (err) {
     if (session === state.session && err.name !== "AbortError") {
       // The request and its attachment stay on screen exactly as sent.
@@ -753,7 +890,7 @@ async function dispatch(turn) {
   } finally {
     turn.pending = false;
     hideStatus(turn);
-    if (session === state.session) endPending();
+    if (session === state.session) { endPending(); refreshTask(); }
   }
 }
 
@@ -764,10 +901,18 @@ function retryTurn(turn) {
   dispatch(turn);
 }
 
-async function followRun(runId, turn, after) {
-  turn.runId = runId;
+function resumeTurn(turn) {
+  if (state.pending) return;
+  beginPending();
+  composer.hidden = true;
+  dispatch(turn, true);
+}
+
+// Follow a job wherever it is being worked on: this PC or a cloud worker.
+async function followJob(jobId, turn, after) {
+  turn.jobId = jobId;
   state.abort = new AbortController();
-  const response = await fetch(`/api/runs/${runId}/events?after=${after}`,
+  const response = await fetch(`/api/jobs/${jobId}/events?after=${after}`,
     { headers: { "X-Feura-Request": "1" }, credentials: "same-origin", signal: state.abort.signal });
   if (!response.ok) throw new Error(`event stream unavailable (HTTP ${response.status})`);
   const reader = response.body.getReader();
@@ -787,13 +932,16 @@ async function followRun(runId, turn, after) {
 }
 
 function handleEvent(turn, event) {
+  if (typeof event.seq === "number" && event.type !== "ping") turn.lastSeq = event.seq;
+  const live = !(turn.replayUntil && event.seq <= turn.replayUntil);     // false while rebuilding a reopened task
   switch (event.type) {
     case "title": document.title = `${event.title} · feura`; break;
     case "step_started": if (!turn.wanted) setStatus(turn, "Thinking…"); break;
     case "thinking_delta": setStatus(turn, "Thinking…"); break;
     case "assistant_delta": setStatus(turn, "Writing…"); break;     // the reply is shown whole when it is complete
+    case "phase": setStatus(turn, event.phase === "writing" ? "Writing…" : "Thinking…"); break;
     case "assistant_message":
-      if (event.text || event.thinking) addBlock(turn, { id: event.message_id, text: event.text, thinking: event.thinking }, true);
+      if (event.text || event.thinking) addBlock(turn, { id: event.message_id, text: event.text, thinking: event.thinking }, live);
       break;
     case "tool_call":
       addStep(turn, { call_id: event.call_id, tool: event.tool, args: event.args, reason: event.reason,
@@ -801,18 +949,23 @@ function handleEvent(turn, event) {
       if (event.action === "allow") setStatus(turn, describe(event.tool, event.args));
       break;
     case "approval_required": {
-      const card = holdCard(event);
-      if (!reduced()) card.classList.add("appear");
+      if (!live && !turn.pendingIds.has(event.decision_id)) break;          // answered before this page was opened
+      const card = decisionCard(event);
+      if (live && !reduced()) card.classList.add("appear");
       turn.blocks.append(card);
-      setStatus(turn, "Waiting for your approval");
+      const words = event.kind === "question" ? "Waiting for your answer" : "Waiting for your approval";
+      setStatus(turn, words);
       showStatus(turn);
-      announce(`Approval needed: the assistant wants to ${event.reason}`, true);
-      card.scrollIntoView({ block: "nearest" });
+      if (live) {
+        announce(event.kind === "question" ? `Feura asks: ${event.reason}` : `Approval needed: Feura wants to ${event.reason}`, true);
+        card.scrollIntoView({ block: "nearest" });
+      }
       break;
     }
     case "approval_resolved": {
       const card = turn.blocks.querySelector(`.hold[data-approval-id="${CSS.escape(event.approval_id)}"]`);
       if (card) card.remove();
+      setStatus(turn, "Working…");
       break;
     }
     case "tool_started": {
@@ -824,37 +977,69 @@ function handleEvent(turn, event) {
       const row = turn.rows.get(event.call_id);
       if (row) updateStep(row, event); else addStep(turn, { ...event, args: {} });
       refreshSteps(turn);
+      if (event.data && event.data.receipt) addReceipt(turn, event.tool, event.data.receipt, event.status);
       break;
     }
+    case "artifact": refreshArtifact(event.artifact_id, turn, live); break;
+    case "helper": refreshTask(); break;
     case "tasks": renderPlan(turn, event.items); break;
     case "notice": addNote(turn, event.message, event.level === "warning"); break;
     case "compaction": addNote(turn, `Context management: ${event.stage} (about ${event.before} to ${event.after} tokens).`); break;
     case "usage": state.usage = event; showUsage(); break;
+    case "waiting_device":
+      setStatus(turn, event.text);
+      showStatus(turn);
+      waitingForDevice(turn, event);
+      break;
+    case "job_state": {
+      turn.jobState = event.state;
+      turn.pause.hidden = !["running", "queued"].includes(event.state);
+      if (SETTLED.has(event.state)) {
+        // Also reached when the job ended somewhere else (another worker, or Stop while nothing was running here).
+        if (!turn.settledByRun) settle(turn, { status: event.state, reason: event.reason }, live);
+      } else if (event.state !== "running" || !turn.wanted) {
+        setStatus(turn, event.state === "waiting_device" && event.reason ? event.reason : JOB_WORDS[event.state] || "Working…");
+      }
+      break;
+    }
+    case "run_started": turn.settledByRun = false; break;
     case "run_finished": {
-      turn.pending = false;
-      hideStatus(turn);
-      turn.blocks.querySelectorAll(".hold").forEach((card) => card.remove());
-      setOutcome(turn, { id: event.run_id, status: event.status, reason: event.reason, files_changed: event.files_changed }, true);
-      if (event.status !== "completed") announce(`${RUN_WORDS[event.status] || event.status}${event.reason ? ": " + event.reason : ""}`, true);
+      if (["interrupted", "handed_over", "waiting_device"].includes(event.status)) {
+        // This attempt ended but the job did not: another worker continues it from the last saved step.
+        if (event.status === "interrupted") setStatus(turn, "Waiting for a worker to continue…");
+        break;
+      }
+      turn.settledByRun = true;
+      settle(turn, { id: event.run_id, status: event.status, reason: event.reason, files_changed: event.files_changed }, live);
       break;
     }
     default: break;
   }
 }
 
+function settle(turn, run, live) {
+  turn.pending = false;
+  hideStatus(turn);
+  turn.blocks.querySelectorAll(".hold, .waiting-device").forEach((card) => card.remove());
+  setOutcome(turn, run, true);
+  if (live && run.status !== "completed") announce(`${RUN_WORDS[run.status] || run.status}${run.reason ? ": " + run.reason : ""}`, true);
+}
+
 // ---- views ---------------------------------------------------------------------------
 
 const VIEWS = { home: "viewHome", chat: "viewChat", history: "viewHistory", settings: "viewSettings",
-                documents: "viewDocuments", memory: "viewMemory", activity: "viewActivity" };
+                documents: "viewDocuments", memory: "viewMemory", activity: "viewActivity", helper: "viewHelper",
+                proactive: "viewProactive" };
 
 function showView(view) {
   state.view = view;
   for (const [name, id] of Object.entries(VIEWS)) $(id).hidden = name !== view;
   if (view === "history") loadHistory();
-  if (view === "settings") loadStatus();
+  if (view === "settings") { loadStatus(); loadSettings(); }
   if (view === "documents") loadDocuments();
   if (view === "memory") loadMemory();
   if (view === "activity") loadActivity();
+  if (view !== "chat" && view !== "home") window.scrollTo(0, 0);
 }
 
 // Leave whatever was on screen; a request still running continues on the server.
@@ -868,12 +1053,18 @@ function detach() {
   setEditable(true);
   composer.hidden = false;
   $("flight").replaceChildren();
+  closeSheet();
+  $("taskMeta").replaceChildren();
 }
 
 async function goHome() {
   detach();
   state.convId = null;
+  state.give = null;
   document.title = "feura";
+  $("homeTitle").textContent = "Talk to Feura";
+  $("giveInfo").hidden = true;
+  field.replaceChildren();
   placeComposer("home");
   showView("home");
   field.focus({ preventScroll: true });
@@ -882,41 +1073,66 @@ async function goHome() {
     const list = $("recentList");
     list.replaceChildren();
     const recent = data.conversations.filter((c) => c.title !== "New chat").slice(0, 3);
+    const words = { queued: "View progress", running: "View progress", waiting_input: "Answer", waiting_approval: "Review",
+                    waiting_device: "View", paused: "Resume" };
     for (const conv of recent) {
       const li = el("li");
       li.append(icon(/list|checklist|to-?do/i.test(conv.title) ? "list" : "file"), el("span", "row-title", conv.title));
-      const open = actionButton(conv.active ? "View progress" : "Open");
+      const open = actionButton(words[conv.state] || "Open");
       open.setAttribute("aria-label", `Open ${conv.title}`);
       open.addEventListener("click", () => openConversation(conv.id));
       li.append(open);
       list.append(li);
     }
     $("recent").hidden = recent.length === 0;
+    // Someone who has not used Feura yet sees what a request can look like.
+    field.dataset.placeholder = recent.length ? "Ask a question or describe a task…"
+      : "For example: turn my meeting notes into a checklist…";
+    $("navHistory").classList.toggle("has-dot", data.conversations.some((c) => c.waiting));
   } catch (err) { $("recent").hidden = true; }
+}
+
+function jobOutcome(job, runs) {
+  const mine = runs.filter((run) => run.job_id === job.id);
+  const last = mine[mine.length - 1];
+  const kept = ["failed", "refused", "limit_reached", "stopped", "cancelled"];
+  let status = job.state;
+  if (job.state === "failed" && last && kept.includes(last.status)) status = last.status;
+  return { id: last ? last.id : null, status, reason: job.reason || (last && last.reason) || "",
+           files_changed: mine.reduce((sum, run) => sum + (run.files_changed || 0), 0) };
 }
 
 async function openConversation(id) {
   detach();
   state.convId = id;
+  state.give = null;
   placeComposer("chat");
+  $("turns").replaceChildren();              // never show another task's content while this one loads
   showView("chat");
   const session = state.session;
   const data = await api(`/api/conversations/${id}`);
   if (session !== state.session) return;
+  state.task = data;
+  state.artifacts = new Map((data.artifacts || []).map((a) => [a.id, a]));
   document.title = `${data.conversation.title} · feura`;
   $("turns").replaceChildren();
   const actions = new Map(data.actions.map((a) => [a.call_id, a]));
-  const activeId = data.active_run ? data.active_run.id : null;
+  const jobOfRun = new Map(data.runs.map((run) => [run.id, run.job_id]));
+  const liveJob = data.job && !SETTLED.has(data.job.state) ? data.job : null;
   const turnOfRun = new Map();
+  const turnOfMessage = new Map();
   let turn = null;
   for (const m of data.messages) {
     if (m.role === "user") {
       if (m.kind === "notice") { if (turn && m.run_id) turnOfRun.set(m.run_id, turn); continue; }
       turn = addTurn(m.content, false);
+      turn.startedAt = m.created_at;
+      turnOfMessage.set(m.id, turn);
     }
     if (!turn) turn = addTurn("", false);
     if (m.run_id) turnOfRun.set(m.run_id, turn);
-    if (m.role !== "assistant" || m.run_id === activeId) continue;     // the active run is rebuilt from its events
+    // The job still in progress is rebuilt from its saved events instead.
+    if (m.role !== "assistant" || (liveJob && jobOfRun.get(m.run_id) === liveJob.id)) continue;
     if (m.content || m.thinking) addBlock(turn, { id: m.id, text: m.content, thinking: m.thinking }, false);
     for (const call of m.tool_calls) {
       const a = actions.get(call.id);
@@ -926,59 +1142,55 @@ async function openConversation(id) {
         output: a && a.output_preview, decision: a && a.decision, reason: a && a.decision_reason, duration_ms: a && a.duration_ms });
     }
   }
-  // Each turn reports how its most recent attempt ended.
+  const turns = [...new Set([...turnOfMessage.values(), ...(turn ? [turn] : [])])];
+  let liveTurn = null;
+  for (const job of data.jobs || []) {
+    const owner = turnOfMessage.get(job.message_id) || turn;
+    if (!owner) continue;
+    owner.jobId = job.id;
+    owner.jobState = job.state;
+    owner.lastSeq = job.last_event;
+    if (liveJob && job.id === liveJob.id) { liveTurn = owner; owner.outcome.hidden = true; continue; }
+    setOutcome(owner, jobOutcome(job, data.runs), owner === turn);
+  }
+  // Requests from before jobs existed report how their last attempt ended.
   const lastRun = new Map();
   let current = null;
   for (const run of data.runs) {
+    if (run.job_id) continue;
     current = turnOfRun.get(run.id) || current;
     if (current) lastRun.set(current, run);
   }
-  for (const [owner, run] of lastRun) {
-    if (run.id === activeId) continue;
-    setOutcome(owner, run, owner === turn && !activeId);
+  for (const [owner, run] of lastRun) setOutcome(owner, run, owner === turn && !liveJob);
+  // Results that no reply points at appear under the request that produced them.
+  for (const artifact of data.artifacts || []) {
+    if (document.querySelector(`.artifact[data-artifact="${CSS.escape(artifact.id)}"]`)) continue;
+    const owner = [...turns].reverse().find((t) => (t.startedAt || 0) <= artifact.created_at) || turn;
+    if (owner) { owner.speaker.hidden = false; owner.results.append(artifactSlot(artifact.id)); }
+  }
+  for (const op of data.operations || []) {
+    if (turn && op.status === "confirmed" && op.receipt) addReceipt(turn, op.tool, op.receipt, "ok");
   }
   if (turn) renderPlan(turn, data.conversation.tasks);
-  if (activeId && turn) {
+  renderTaskMeta();
+  if (liveJob && liveTurn) {
     beginPending();
     composer.hidden = true;
-    turn.unsent = false;
-    turn.pending = true;
-    turn.wanted = "Working…";
-    showStatus(turn);
-    followRun(activeId, turn, -1)
-      .catch((err) => { if (err.name !== "AbortError") addNote(turn, `Lost the live connection: ${err.message}.`, true); })
-      .finally(() => { turn.pending = false; hideStatus(turn); if (session === state.session) endPending(); });
+    liveTurn.unsent = false;
+    liveTurn.pending = true;
+    liveTurn.replayUntil = liveTurn.lastSeq || 0;
+    liveTurn.pendingIds = new Set((data.pending_approvals || []).map((p) => p.decision_id));
+    liveTurn.wanted = (data.job.wait && data.job.state !== "running") ? data.job.wait : (JOB_WORDS[data.job.state] || "Working…");
+    showStatus(liveTurn);
+    followJob(liveJob.id, liveTurn, 0)
+      .catch((err) => { if (err.name !== "AbortError") addNote(liveTurn, `Lost the live connection: ${err.message}.`, true); })
+      .finally(() => { liveTurn.pending = false; hideStatus(liveTurn); if (session === state.session) { endPending(); refreshTask(); } });
   } else {
     composer.hidden = false;
   }
   window.scrollTo(0, document.documentElement.scrollHeight);
 }
 
-async function loadHistory() {
-  const data = await api("/api/conversations");
-  const list = $("historyList");
-  list.replaceChildren();
-  const items = data.conversations.filter((c) => c.title !== "New chat" || c.active);
-  if (!items.length) list.append(el("p", "quiet", "Nothing yet. Your requests will be listed here."));
-  for (const conv of items) {
-    const li = el("li");
-    const title = el("span", "row-title", conv.title);
-    title.append(el("small", "", `${conv.active ? "Working now. " : ""}${new Date(conv.updated_at * 1000).toLocaleString()}`));
-    const open = actionButton("Open");
-    open.setAttribute("aria-label", `Open ${conv.title}`);
-    open.addEventListener("click", () => openConversation(conv.id));
-    const remove = el("button", "row-action minor", "Delete");
-    remove.type = "button";
-    remove.setAttribute("aria-label", `Delete ${conv.title}`);
-    remove.addEventListener("click", async () => {
-      if (!window.confirm(`Delete "${conv.title}"? This removes its messages and action records.`)) return;
-      try { await api(`/api/conversations/${conv.id}`, { method: "DELETE" }); } catch (err) { window.alert(err.message); }
-      loadHistory();
-    });
-    li.append(title, open, remove);
-    list.append(li);
-  }
-}
 
 function showUsage() {
   const usage = state.usage;
@@ -1095,7 +1307,18 @@ field.addEventListener("paste", (event) => {
   const files = [...(event.clipboardData.files || [])];
   if (files.length) { attachFiles(files); return; }
   const text = event.clipboardData.getData("text/plain");
-  if (text) insertAtCaret([document.createTextNode(text)]);
+  if (!text) return;
+  const trimmed = text.trim();
+  if (/^https?:\/\/\S+$/.test(trimmed)) {
+    // A pasted link becomes a shared item, so the task keeps where it came from.
+    captureShare({ path: "/api/shares", options: { method: "POST", body: { url: trimmed } } }, "the link")
+      .then((share) => { if (!share) insertAtCaret([document.createTextNode(text)]); });
+  } else if (trimmed.length > 400 || trimmed.split("\n").length > 4) {
+    captureShare({ path: "/api/shares", options: { method: "POST", body: { kind: "text", text: trimmed } } }, "the selected text")
+      .then((share) => { if (!share) insertAtCaret([document.createTextNode(text)]); });
+  } else {
+    insertAtCaret([document.createTextNode(text)]);
+  }
 });
 field.addEventListener("input", () => {
   if (!field.textContent && !field.querySelector(".chip")) field.replaceChildren();   // keep the placeholder honest
@@ -1159,9 +1382,23 @@ $("memoryForm").addEventListener("submit", async (event) => {
   loadMemory();
 });
 
-(async function start() {
+// Anything dropped on the page goes to the writing line.
+document.addEventListener("dragover", (event) => { if (state.view === "home" || state.view === "chat") event.preventDefault(); });
+document.addEventListener("drop", (event) => {
+  if (event.defaultPrevented || !(state.view === "home" || state.view === "chat")) return;
+  event.preventDefault();
+  if (event.dataTransfer.files.length) attachFiles([...event.dataTransfer.files]);
+});
+
+async function start() {
   setEditable(true);
   try {
+    const params = new URLSearchParams(window.location.search);
+    const given = params.get("give");
+    if (given) window.history.replaceState(null, "", "/");
+    const waiting = await api("/api/shares/pending");         // also claims items shared before sign-in
+    const share = waiting.shares.find((s) => s.id === given) || (given ? null : waiting.shares.find((s) => (waiting.claimed || []).includes(s.id)));
+    if (share) { await showGive(share); loadStatus(); return; }
     const data = await api("/api/conversations");
     const running = data.conversations.find((c) => c.active);
     if (running) await openConversation(running.id); else await goHome();
@@ -1169,4 +1406,5 @@ $("memoryForm").addEventListener("submit", async (event) => {
   } catch (err) {
     composerNote(`feura could not load: ${err.message}`, true);
   }
-})();
+}
+window.addEventListener("load", start);

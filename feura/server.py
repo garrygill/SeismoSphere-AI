@@ -28,8 +28,9 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, integrations, jobs
 from .agent import Harness, HarnessError
+from .api import extra_routes, task_state
 from .checklist import count_tasks, toggle_task
 from .providers import ProviderError
 from .rag.ingest import IngestError, load_chunks
@@ -115,7 +116,7 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         return FileResponse(WEB_DIR / "index.html", headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-                                       "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                                       "connect-src 'self'; font-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
         })
 
@@ -155,6 +156,8 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
             "knowledge": harness.knowledge.stats(),
             "limits": harness.config.agent.model_dump(),
             "interrupted_runs": harness.interrupted,
+            "role": harness.role,
+            "email_connected": bool(integrations.email_account(harness.store)),
         })
 
     async def set_provider(request: Request) -> Response:
@@ -169,8 +172,10 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         items = harness.store.list_conversations()
         for item in items:
             run = harness.active.get(item["id"])
-            item["active"] = bool(run)
-            item["waiting"] = bool(run and run.status == "waiting_approval")
+            job = jobs.latest(harness.store, item["id"])
+            item["state"] = job["state"] if job else "completed"
+            item["active"] = bool(run) or item["state"] in ("queued", "running")
+            item["waiting"] = item["state"] in jobs.WAITING
         return JSONResponse({"conversations": items})
 
     async def create_conversation(request: Request) -> Response:
@@ -202,8 +207,8 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
             "actions": harness.store.list_actions(cid),
             "runs": runs,
             "active_run": {"id": active.id, "status": active.status} if active else None,
-            "pending_approvals": harness.approvals.pending_for(cid),
             "grants": harness.approvals.grants_for(cid),
+            **task_state(harness, cid, conv),
         })
 
     async def rename_conversation(request: Request) -> Response:
@@ -225,15 +230,6 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
     async def revoke_grants(request: Request) -> Response:
         harness.approvals.revoke_grants(request.path_params["cid"])
         return JSONResponse({"ok": True})
-
-    async def post_message(request: Request) -> Response:
-        data = await body(request)
-        run = harness.start_run(request.path_params["cid"], str(data.get("text", "")))
-        return JSONResponse({"run_id": run.id})
-
-    async def retry_last(request: Request) -> Response:
-        run = harness.start_run(request.path_params["cid"], "", retry=True)
-        return JSONResponse({"run_id": run.id})
 
     async def set_task_state(request: Request) -> Response:
         """Tick or untick one checklist item inside a stored reply."""
@@ -456,8 +452,14 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
 
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        await harness.aclose()
+        # The worker loop: keeps leases, continues jobs that were interrupted,
+        # fires schedules and watches folders, with or without a browser open.
+        worker = asyncio.get_running_loop().create_task(harness.work(harness.config.server.worker_interval))
+        try:
+            yield
+        finally:
+            worker.cancel()
+            await harness.aclose()
 
     routes = [
         Route("/", index),
@@ -469,8 +471,6 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         Route("/api/conversations/{cid}", api(rename_conversation, mutating=True), methods=["PATCH"]),
         Route("/api/conversations/{cid}", api(delete_conversation, mutating=True), methods=["DELETE"]),
         Route("/api/conversations/{cid}/grants", api(revoke_grants, mutating=True), methods=["DELETE"]),
-        Route("/api/conversations/{cid}/messages", api(post_message, mutating=True), methods=["POST"]),
-        Route("/api/conversations/{cid}/retry", api(retry_last, mutating=True), methods=["POST"]),
         Route("/api/messages/{mid:int}/tasks", api(set_task_state, mutating=True), methods=["PATCH"]),
         Route("/api/attachments", api(attach_file, mutating=True), methods=["POST"]),
         Route("/api/runs/{rid}/events", api(run_events), methods=["GET"]),
@@ -487,6 +487,7 @@ def create_app(harness: Harness, *, token: str | None = None, allowed_hosts: set
         Route("/api/memory", api(memory_add, mutating=True), methods=["POST"]),
         Route("/api/memory/{mid:int}", api(memory_delete, mutating=True), methods=["DELETE"]),
         Route("/api/actions", api(actions), methods=["GET"]),
+        *extra_routes(harness, api, body, error, token, hosts, COOKIE),
         Mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static"),
     ]
     app = Starlette(routes=routes, lifespan=lifespan)

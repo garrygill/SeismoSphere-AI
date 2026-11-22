@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>feura</title>
 <link rel="icon" href="/static/favicon.png" type="image/png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -40,10 +41,13 @@
               Attach file
             </button>
             <input type="file" id="fileInput" multiple hidden>
+            <button type="button" class="attach" id="autonomy" aria-expanded="false" aria-controls="sheet">Run autonomously</button>
             <span class="composer-note" id="composerNote"></span>
           </div>
+          <section class="sheet" id="sheet" aria-label="Permission for this task" hidden></section>
         </form>
       </div>
+      <p class="give-info" id="giveInfo" hidden></p>
       <div id="recent" hidden>
         <h2 class="section-title">Pick up where you left off</h2>
         <ul class="rows" id="recentList"></ul>
@@ -52,18 +56,29 @@
 
     <section class="view" id="viewChat" hidden>
       <div id="turns"></div>
+      <div id="taskMeta"></div>
       <div id="chatSlot"></div>
     </section>
 
     <section class="view sub" id="viewHistory" hidden>
       <button class="back" data-back>Back</button>
       <h1 class="display">History</h1>
-      <ul class="rows" id="historyList"></ul>
+      <div class="line search-line">
+        <input id="historySearch" type="text" placeholder="Search your tasks…" aria-label="Search your tasks" autocomplete="off">
+      </div>
+      <div class="filters" id="historyFilters" role="group" aria-label="Show">
+        <button type="button" data-filter="" aria-pressed="true">All</button>
+        <button type="button" data-filter="running" aria-pressed="false">Running</button>
+        <button type="button" data-filter="waiting" aria-pressed="false">Waiting</button>
+        <button type="button" data-filter="completed" aria-pressed="false">Completed</button>
+      </div>
+      <ul class="rows tall" id="historyList"></ul>
     </section>
 
     <section class="view sub" id="viewSettings" hidden>
       <button class="back" data-back>Back</button>
       <h1 class="display">Settings</h1>
+      <div id="settingsMore"></div>
       <h2 class="section-title">Model</h2>
       <p id="modelState">Checking…</p>
       <label class="field-label" for="providerSelect">Provider</label>
@@ -80,6 +95,19 @@
         <li><span class="row-title">Memory</span><button class="row-action" data-view="memory">Open</button></li>
         <li><span class="row-title">Activity log</span><button class="row-action" data-view="activity">Open</button></li>
       </ul>
+    </section>
+
+    <section class="view sub" id="viewHelper" hidden>
+      <button class="back" id="helperBack">Back</button>
+      <div id="helperBody"></div>
+    </section>
+
+    <section class="view sub" id="viewProactive" hidden>
+      <button class="back" data-back="settings">Back to settings</button>
+      <h1 class="display">New Helper</h1>
+      <p class="lede">A Helper with a standing goal notices new files in a folder and keeps a checklist up to date.
+        It starts switched off.</p>
+      <div id="proactiveBody"></div>
     </section>
 
     <section class="view sub" id="viewDocuments" hidden>
@@ -129,6 +157,11 @@
 <div class="sr-only" id="live" aria-live="polite"></div>
 <div class="sr-only" id="alert" role="alert"></div>
 <div id="flight" aria-hidden="true"></div>
+<dialog id="preview" aria-label="What was shared">
+  <div id="previewBody"></div>
+  <button type="button" class="send" id="previewClose">Close</button>
+</dialog>
 <script src="/static/app.js"></script>
+<script src="/static/more.js"></script>
 </body>
 </html>

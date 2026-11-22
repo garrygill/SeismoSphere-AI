@@ -169,11 +169,41 @@ async def _doctor(args) -> int:
     return 1 if failures else 0
 
 
+def cmd_worker(args) -> int:
+    """Run a worker with no web server. With --cloud it is a cloud worker:
+    it continues tasks the user allowed to run in the cloud, sees only the
+    files copied to cloud storage, and never touches the PC's folders."""
+    from .agent import Harness
+
+    home, config, secret_list = _load(args)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.FileHandler(home / "feura-worker.log", encoding="utf-8")])
+    role = "cloud" if args.cloud else "device"
+
+    async def serve() -> None:
+        harness = Harness(config, home, role=role, name=args.name or "")
+        for value in secret_list:
+            harness.redactor.add_secret(value)
+        print(f"feura {__version__} worker ({role})\n  data folder : {home}\n  files       : {harness.workspace}\n"
+              f"  worker id   : {harness.worker_id}\nPress Ctrl+C to stop.", flush=True)
+        try:
+            await harness.work(config.server.worker_interval)
+        finally:
+            await harness.aclose()
+
+    try:
+        asyncio.run(serve())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="feura", description="Local AI assistant with a permissioned agent harness.")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, help_text in (("serve", "start the local web app"), ("doctor", "check the installation")):
+    for name, help_text in (("serve", "start the local web app"), ("doctor", "check the installation"),
+                            ("worker", "run a background worker without the web app")):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("--home", help="data folder (default: %%LOCALAPPDATA%%\\feura or ~/.feura)")
         p.add_argument("--workspace", help="folder the assistant may work in")
@@ -182,11 +212,16 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--port", type=int)
             p.add_argument("--no-browser", action="store_true")
             p.add_argument("--allow-remote", action="store_true", help=argparse.SUPPRESS)
+        elif name == "worker":
+            p.add_argument("--cloud", action="store_true", help="act as a cloud worker (no access to the PC's folders)")
+            p.add_argument("--name", help="name shown under Settings > Devices")
         else:
             p.add_argument("--skip-model", action="store_true", help="do not send a test request to the model")
     args = parser.parse_args(argv)
     if args.command == "serve":
         return cmd_serve(args)
+    if args.command == "worker":
+        return cmd_worker(args)
     return asyncio.run(_doctor(args))
 
 

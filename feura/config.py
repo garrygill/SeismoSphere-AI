@@ -39,6 +39,7 @@ class ServerConfig(_Model):
     host: str = "127.0.0.1"
     port: int = 8765
     open_browser: bool = True
+    worker_interval: float = 2.0   # seconds between worker rounds (leases, schedules, watched folders)
 
 
 class WorkspaceConfig(_Model):

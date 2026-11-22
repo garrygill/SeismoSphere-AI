@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import Field
 
 from ..permissions import Decision
-from .base import Tool, ToolArgs, ToolError, ToolResult, require
+from .base import NeedsDevice, Tool, ToolArgs, ToolError, ToolResult, require
 
 
 class RunCommandArgs(ToolArgs):
@@ -19,6 +19,8 @@ class RunCommand(Tool):
     description = ("Run a shell command in the sandboxed terminal. Read-only commands run immediately; anything "
                    "else waits for the user's approval. No interactive input is possible.")
     Args = RunCommandArgs
+    replay = "ask"                  # a half-finished command is not repeated without the user
+    device_only = "the terminal on your PC"   # a cloud worker saves progress and waits for the PC
 
     def _decide(self, args, ctx) -> tuple[Decision, object]:
         cwd = ctx.engine.resolve(args.cwd)
@@ -34,6 +36,8 @@ class RunCommand(Tool):
     async def run(self, args, ctx):
         decision, cwd = self._decide(args, ctx)
         require(decision, ctx)
+        if ctx.role == "cloud":
+            raise NeedsDevice("the terminal on your PC")
         if not cwd.path.is_dir():
             raise ToolError(f"working directory not found: {args.cwd}")
         result = await ctx.sandbox.run(args.command, cwd.path, float(args.timeout_seconds), ctx.cancel)
