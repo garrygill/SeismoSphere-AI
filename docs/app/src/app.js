@@ -1,6 +1,6 @@
-import { Globe } from "./globe.js?v=6";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=6";
-import { lineChart, barChart, esc } from "./charts.js?v=6";
+import { Globe } from "./globe.js?v=7";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=7";
+import { lineChart, barChart, esc } from "./charts.js?v=7";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -36,9 +36,9 @@ const S = {
   tab: "forecast", mag: 6, radius: 100, years: 30, layer: "model", opacity: 0.85,
   cat: { minMag: 5.5, y0: 1973, y1: 2027, maxDep: 700, mainOnly: false, color: "depth" },
   scen: { mag: 7, depth: 15, lon: null, lat: null, label: "", ageDays: 0 },
-  point: null, field: null, playing: null, live: [], showLive: true, sheet: "half",
+  point: null, field: null, playing: null, live: [], showLive: true, showVolc: false, sheet: "half",
 };
-let globe, fc, cat, places, population, cities, faults, faultMeta, plates, plateMeta, model;
+let globe, fc, cat, places, population, volcanoes, cities, faults, faultMeta, plates, plateMeta, model;
 
 const FAULT_COLORS = ["#6fb7ff", "#ff7b6b", "#ffd166", "#ff5cc8", "#7be0a1", "#b6c2cf"].map(rgb);
 const PLATE_COLORS = { SUB: "#ff5cc8", OSR: "#7be0a1", OTF: "#ffd166", OCB: "#ff9d5c", CRB: "#6fb7ff", CTF: "#ffd166", CCB: "#ff7b6b" };
@@ -47,15 +47,16 @@ init().catch((e) => { $("#loadmsg").textContent = "Could not load the data: " + 
 
 async function init() {
   globe = new Globe($("#globe"), $("#labels"));
-  const [land, borders, fbin, fmeta, pbin, pmeta, cbin, pl, ci, meta, fbuf, popbuf] = await Promise.all([
+  const [land, borders, fbin, fmeta, pbin, pmeta, cbin, pl, ci, meta, fbuf, popbuf, vj] = await Promise.all([
     get("land.bin", "arrayBuffer"), get("borders.bin", "arrayBuffer"), get("faults.bin", "arrayBuffer"), get("faults_meta.json", "json"),
     get("plates.bin", "arrayBuffer"), get("plates_meta.json", "json"), get("catalog.bin", "arrayBuffer"), get("catalog_places.json", "json"),
-    get("cities.json", "json"), get("model.json", "json"), get("forecast.bin", "arrayBuffer"), get("population.bin", "arrayBuffer"),
+    get("cities.json", "json"), get("model.json", "json"), get("forecast.bin", "arrayBuffer"), get("population.bin", "arrayBuffer"), get("volcanoes.json", "json"),
   ]);
   model = meta; fc = new Forecast(meta, fbuf); cat = parseCatalog(cbin);
   population = Float32Array.from(new Uint16Array(popbuf), (v) => 10 ** (v / 65535 * 8) - 1);
   places = new Map(pl.idx.map((k, j) => [k, pl.place[j]]));
   cities = ci.name.map((name, i) => ({ name, cc: ci.cc[i], lon: ci.lon[i], lat: ci.lat[i], pop: ci.pop[i] }));
+  volcanoes = vj.name.map((name, i) => ({ name, country: vj.country[i], lon: vj.lon[i], lat: vj.lat[i], elev: vj.elev[i], type: vj.type[i], last: vj.last[i], rank: vj.rank[i] }));
   faults = parseLines(fbin); faultMeta = fmeta; plates = parseLines(pbin); plateMeta = pmeta;
 
   globe.setLand(parseLines(land));
@@ -65,7 +66,7 @@ async function init() {
   globe.setQuakes(cat);
   globe.setLabels(cities);
   globe.hazard.visible = true;
-  colorQuakes(); applyCatalog(); updateForecast();
+  colorQuakes(); applyCatalog(); updateForecast(); initInterior();
   buildModelTab(); buildBigList(); bindUI(); bindSheet();
   globe.on("click", ([lon, lat], e) => {
     const ev = liveAt(e);
@@ -375,6 +376,7 @@ function inspect(lon, lat, keepView) {
 
   const nf = nearLines(faults, lon, lat, 300).slice(0, 4);
   const np = nearLines(plates, lon, lat, 1500)[0];
+  const nv = volcanoes.map((v) => [Math.abs(v.lat - lat) > 3 ? 1e9 : dist(lon, lat, v.lon, v.lat), v]).filter((x) => x[0] <= 300).sort((a, b) => a[0] - b[0]).slice(0, 4);
   const ptick = [[0.001, "0.1%"], [0.01, "1%"], [0.1, "10%"], [1, "100%"]];
   const rmin = 1e-5, rtick = [[1e-5, "0.00001"], [1e-3, "0.001"], [0.1, "0.1"], [10, "10/yr"]];
 
@@ -384,6 +386,7 @@ function inspect(lon, lat, keepView) {
     local_b_value: fc.b[i], corner_magnitude: fc.mc[i], hazard_curve: cm.map(([x, y], k) => ({ magnitude: x, probability: y, reference: cr[k][1] })),
     catalog: { shallow_m5_since_1973: nAll, of_which_mainshocks: nMain, largest: biggest.map((k) => ({ magnitude: cat.mag[k], date: fdate(cat.tmin[k]), depth_km: cat.dep[k], lon: cat.lon[k], lat: cat.lat[k], place: places.get(k) || null })) },
     faults: nf.map(([d, li]) => ({ name: faultMeta.faults[li][0] || null, slip_type: faultMeta.faults[li][2], net_slip_rate_mm_yr: faultMeta.faults[li][3], distance_km: d, source: faultMeta.faults[li][4] })),
+    volcanoes: nv.map(([d, v]) => ({ name: v.name, type: v.type, last_eruption: v.last, distance_km: d })),
     model: { generated: model.generated, kind: model.model.kind } };
 
   $("#report").innerHTML = `
@@ -413,6 +416,9 @@ function inspect(lon, lat, keepView) {
         return `<tr><td>${esc(f[0] || "Unnamed")}</td><td>${esc(faultMeta.classes[f[1]])}</td><td class="n">${f[3] == null ? "–" : f[3] + " mm/yr"}</td><td class="n">${fkm(d)}</td></tr>`; }).join("")}</tbody></table>`
         : `<p class="note">No mapped fault within 300 km in the GEM Global Active Faults database. Unmapped and blind faults exist almost everywhere.</p>`}
       ${np ? `<p class="note">Nearest plate boundary: <b>${esc(plateMeta.classes[plateMeta.order[plateMeta.cls[np[1]]]])}</b>, ${fkm(np[0])} away.</p>` : `<p class="note">More than 1,500 km from any plate boundary.</p>`}
+    </section>
+    <section><h2>Volcanoes nearby</h2>
+      ${nv.length ? `<table><thead><tr><th>Volcano</th><th>Last eruption</th><th class="n">Dist.</th></tr></thead><tbody>${nv.map(([d, v]) => `<tr><td>${esc(v.name)}<br><span class="note">${esc(v.type)}</span></td><td>${esc(v.last)}</td><td class="n">${fkm(d)}</td></tr>`).join("")}</tbody></table>` : `<p class="note">No known Holocene volcano within 300 km.</p>`}
     </section>
     <section><div class="btns"><button class="btn primary" id="r-scen">Run a shaking scenario here</button><button class="btn" id="r-json">Download report (JSON)</button></div>
       <p class="callout">A long-term statistical forecast. It cannot say when or exactly where an earthquake will happen and does not replace official national hazard maps or building codes.</p></section>`;
@@ -474,6 +480,67 @@ function renderScenario() {
     <section><div class="btns"><button class="btn" id="r-fore">Long-term forecast here</button></div>
       <p class="callout">A first-order estimate from a point source on average ground (Allen, Wald &amp; Worden 2012). Real shaking depends on rupture extent, direction and local soils and can differ by one intensity unit or more. For a real event use USGS ShakeMap and PAGER.</p></section>`;
   showSheet("right");
+}
+
+// ---- interior ---------------------------------------------------------------------
+const SHELLS = [
+  { key: "lith", name: "Crust and rigid plate", range: "0–100 km", state: "solid, brittle near the top", d0: 0, d1: 100, inner: "#8d989c", outer: "#5f6a70" },
+  { key: "asth", name: "Asthenosphere", range: "100–410 km", state: "solid but soft; a little melt in places", d0: 100, d1: 410, inner: "#c2452a", outer: "#ee7a34" },
+  { key: "tz", name: "Transition zone", range: "410–660 km", state: "solid; deepest earthquakes stop here", d0: 410, d1: 660, inner: "#8e2f26", outer: "#b23c2b" },
+  { key: "lm", name: "Lower mantle", range: "660–2,891 km", state: "solid, flows very slowly", d0: 660, d1: 2891, inner: "#571b1a", outer: "#8a2c24" },
+  { key: "oc", name: "Outer core", range: "2,891–5,150 km", state: "liquid iron, the only molten layer", d0: 2891, d1: 5150, inner: "#ffd98a", outer: "#f08a24" },
+  { key: "ic", name: "Inner core", range: "5,150–6,371 km", state: "solid iron", d0: 5150, d1: 6371, inner: "#fffbe8", outer: "#ffe9a8" },
+];
+// Approximate surface positions of well-known hotspots.
+const HOTSPOTS = [["Hawaii", -155.3, 19.4], ["Iceland", -17.5, 64.4], ["Yellowstone", -110.5, 44.4], ["Galápagos", -91.5, -0.4], ["Réunion", 55.7, -21.2], ["Afar", 42, 12],
+  ["Canary Islands", -17.3, 28.3], ["Azores", -28, 38.5], ["Cape Verde", -24.3, 15], ["Tristan da Cunha", -12.3, -37.1], ["St Helena", -10, -17], ["Ascension", -14.4, -7.9],
+  ["Kerguelen", 69.5, -49.6], ["Heard Island", 73.5, -53.1], ["Samoa", -169.1, -14.3], ["Society Islands", -148.1, -17.9], ["Marquesas", -138.5, -10.5], ["Pitcairn", -129.3, -25.4],
+  ["Macdonald", -140.3, -29], ["Easter Island", -109.3, -27.1], ["Juan Fernández", -80.8, -33.6], ["Louisville", -138.1, -50.9], ["Cobb", -130, 46], ["Bowie", -135.6, 53],
+  ["Eifel", 6.9, 50.2], ["Hoggar", 6, 23.3], ["Tibesti", 17.5, 20.8], ["Cameroon", 9.2, 4.2], ["Comoros", 43.4, -11.8], ["Marion Island", 37.8, -46.9], ["Crozet", 51.9, -46.4],
+  ["Bouvet", 3.4, -54.4], ["Erebus", 167.2, -77.5], ["Balleny", 164.7, -67.4], ["Jan Mayen", -8.2, 71.1], ["Trindade", -29.3, -20.5], ["Fernando de Noronha", -32.4, -3.9],
+  ["Madeira", -17, 32.7], ["Caroline", 163, 5.3], ["East Australia", 146, -40.8]];
+
+function initInterior() {
+  globe.setShells(SHELLS.map((s) => ({ key: s.key, d0: s.d0, d1: s.d1, inner: rgb(s.inner), outer: rgb(s.outer) })));
+  globe.setDeepQuakes(cat);
+  globe.setInteriorStrokes("magma", volcanoes.map((v) => ({ lon: v.lon, lat: v.lat, d0: 0, d1: 110 })), 0xffe27a, true);
+  const plume = [];
+  for (const [, lon, lat] of HOTSPOTS) for (const [dx, dy] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) plume.push({ lon: lon + dx, lat: lat + dy, d0: 0, d1: 2891 });
+  globe.setInteriorStrokes("plume", plume, 0xff6ad5);
+  $("#i-shells").innerHTML = SHELLS.map((s) => `<label class="shell"><input type="checkbox" data-int="${s.key}" checked><i style="background:linear-gradient(${s.outer},${s.inner})"></i><span>${s.name} <span class="note">${s.range}</span></span><small>${s.state}</small></label>`).join("");
+  $("#tab-interior").addEventListener("change", (e) => {
+    const k = e.target.dataset.int; if (!k) return;
+    if (k === "exag") globe.setExaggeration(e.target.checked ? 3 : 1); else globe.setInteriorVisible(k, e.target.checked);
+  });
+  // open the slice so that one cut face is seen almost head-on from where the viewer stands
+  const facing = () => ((globe.view.lon + globe.cut.width / 2 - 8 + 540) % 360) - 180;
+  const upd = (o) => { globe.setCut(o); const c = globe.cut; $("#i-lon").value = Math.round(c.lon); $("#i-lon-o").textContent = Math.abs(Math.round(c.lon)) + "°" + (c.lon < 0 ? "W" : "E"); $("#i-wid-o").textContent = c.width + "°"; interiorCount(); };
+  $("#i-lon").addEventListener("input", (e) => upd({ lon: +e.target.value }));
+  $("#i-wid").addEventListener("input", (e) => upd({ width: +e.target.value }));
+  $("#i-face").addEventListener("click", () => upd({ lon: facing() }));
+  S.setCut = upd; S.facing = facing;
+}
+function interiorCount() {
+  let q = 0, deep = 0, v = 0, h = 0;
+  for (let i = 0; i < cat.n; i++) if (globe._faceFor(cat.lon[i]) != null) { q++; if (cat.dep[i] > 300) deep++; }
+  for (const x of volcanoes) if (globe._faceFor(x.lon) != null) v++;
+  for (const x of HOTSPOTS) if (globe.inCut(x[1])) h++;
+  $("#i-count").innerHTML = `Drawn on the two cut faces: <b>${q.toLocaleString()}</b> earthquakes (${deep.toLocaleString()} deeper than 300 km) and <b>${v}</b> volcanoes that lie within ${globe.band}° of a face. Hotspots inside the slice: <b>${h}</b>.`;
+}
+function drawVolcanoes() {
+  const col = [[0.72, 0.52, 0.36], [1, 0.72, 0.3], [1, 0.6, 0.2], [1, 0.42, 0.16]];
+  globe.setMarkers("volcano", S.showVolc ? volcanoes.map((v) => ({ lon: v.lon, lat: v.lat, size: 7 + v.rank * 1.5, color: col[v.rank], pulse: false })) : []);
+}
+function volcanoAt(e) {
+  if (!S.showVolc || !e) return null;
+  const r = $("#globe").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 8;
+  for (const v of volcanoes) {
+    if (globe.inCut(v.lon)) continue;
+    const p = globe.project(v.lon, v.lat); if (!p) continue;
+    const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = v; }
+  }
+  return best;
 }
 
 // ---- live feed --------------------------------------------------------------------
@@ -583,8 +650,14 @@ function interp(xs, ys, x) { let k = 1; while (k < xs.length - 1 && xs[k] < x) k
 // ---- UI ---------------------------------------------------------------------------
 function hover(ll, e) {
   const tip = $("#tip");
-  const ev = ll && liveAt(e);
+  const ev = ll && liveAt(e), vo = ll && !ev && e.pointerType !== "touch" && volcanoAt(e);
   $("#globe").style.cursor = ev ? "pointer" : "";
+  if (vo) {
+    tip.innerHTML = `<b>${esc(vo.name)}</b> · ${esc(vo.type)}, ${esc(vo.country)}<br>last eruption: ${esc(vo.last)}${vo.elev != null ? " · " + vo.elev.toLocaleString() + " m" : ""}`;
+    tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, e.clientX + 14)) + "px"; tip.style.top = e.clientY + 14 + "px";
+    return;
+  }
   if (!ll || !e || e.pointerType === "touch") { tip.hidden = true; return; }
   if (ev) {
     tip.innerHTML = `<b>M${ev.mag.toFixed(1)}</b> · ${esc(ev.place)}<br>${liveAge(ev)} · ${Math.round(ev.depth)} km deep · click for shaking estimate`;
@@ -601,8 +674,13 @@ function hover(ll, e) {
 function setTab(t) {
   S.tab = t;
   $$("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === t));
-  for (const k of ["forecast", "catalog", "scenario", "model"]) $("#tab-" + k).hidden = k !== t;
-  const want = { hazard: t !== "catalog", quakes: t === "catalog" };
+  for (const k of ["forecast", "catalog", "scenario", "interior", "model"]) $("#tab-" + k).hidden = k !== t;
+  const inside = t === "interior";
+  const want = { hazard: t !== "catalog" && !inside, quakes: t === "catalog", volcanoes: inside || (S.showVolc && !S.volcAuto) };
+  if (inside && !S.showVolc) S.volcAuto = true; else if (!inside && S.volcAuto) S.volcAuto = false;
+  S.showVolc = want.volcanoes; drawVolcanoes();
+  if (inside) { S.setCut({ on: true, lon: S.facing() }); globe.flyTo(globe.view.lon, Math.max(-20, Math.min(20, globe.view.lat)), Math.max(globe.view.dist, isNarrow() ? 5.6 : 3.1)); } else if (globe.cut.on) S.setCut({ on: false });
+  delete want.volcanoes; $("#layers input[data-layer=volcanoes]").checked = S.showVolc;
   for (const k in want) { const cb = $(`#layers input[data-layer=${k}]`); cb.checked = want[k]; globe.setVisible(k, want[k]); }
   $("#legend").hidden = !want.hazard;
   if (t !== "scenario") globe.setRings([]);
@@ -649,7 +727,7 @@ function bindUI() {
     else if (e.target.id === "r-json") download("seismosphere_location_report.json", JSON.stringify(S.report, null, 2), "application/json");
   });
   $$("nav button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-  $$("#layers input").forEach((cb) => cb.addEventListener("change", () => { if (cb.dataset.layer === "live") { S.showLive = cb.checked; drawLive(); return; } globe.setVisible(cb.dataset.layer, cb.checked); if (cb.dataset.layer === "hazard") $("#legend").hidden = !cb.checked; }));
+  $$("#layers input").forEach((cb) => cb.addEventListener("change", () => { if (cb.dataset.layer === "live") { S.showLive = cb.checked; drawLive(); return; } if (cb.dataset.layer === "volcanoes") { S.showVolc = cb.checked; S.volcAuto = false; drawVolcanoes(); return; } globe.setVisible(cb.dataset.layer, cb.checked); if (cb.dataset.layer === "hazard") $("#legend").hidden = !cb.checked; }));
 
   let timer; const later = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 90); };
   $("#f-mag").addEventListener("input", (e) => { S.mag = +e.target.value; $("#f-mag-o").textContent = S.mag.toFixed(1); later(updateForecast); });

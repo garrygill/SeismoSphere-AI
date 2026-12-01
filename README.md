@@ -15,6 +15,7 @@ Built for emergency planners, scientists and students.
 | **Forecast** | Probability of at least one M ≥ *m* earthquake within 50–300 km over 1–50 years, anywhere on Earth. Click the globe for a location report: hazard curve, local catalog, magnitude-frequency plot, nearest faults. Ranks large cities and exports CSV / GeoJSON. Extra map lenses: people at risk (chance × population nearby) and recent change (last 15 years against each place's own average since 1973). |
 | **Catalog** | 92,000 earthquakes (M ≥ 5 since 1973, M ≥ 6.5 since 1900). Filter by magnitude, year and depth, hide aftershocks, play through time. |
 | **Scenario** | Place a hypothetical earthquake, or pick one from the live USGS feed. Shows estimated shaking intensity rings, affected cities and population, and an aftershock outlook. |
+| **Interior** | A pole-to-pole slice through the globe with selectable inner layers, earthquakes drawn at depth on the cut faces, 1,571 volcanoes with schematic magma source zones, and hotspot plumes. |
 | **Model** | How the forecast is built, how it scored on held-out data, and its limits. |
 
 ## The model
@@ -78,4 +79,5 @@ python3 pipeline/build_model.py       # features, training, test, export (about 
 - Plate boundaries: Bird 2003, PB2002, via [fraxen/tectonicplates](https://github.com/fraxen/tectonicplates)
 - Basemap: Natural Earth via world-atlas. Cities: GeoNames (CC BY 4.0)
 - Intensity: Allen, Wald & Worden 2012. Aftershocks: Reasenberg & Jones 1989. Declustering: Gardner & Knopoff 1974. Corner magnitudes after Bird & Kagan 2004
+- Volcanoes: Smithsonian Global Volcanism Program list (older edition, via plotly/datasets). Hotspot positions are approximate
 - Rendering: three.js (MIT)

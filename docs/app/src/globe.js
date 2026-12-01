@@ -1,7 +1,7 @@
 // The 3D globe: basemap texture, forecast raster, fault and boundary lines,
 // earthquake points, markers, and a small orbit controller.
 import * as THREE from "../vendor/three.module.min.js";
-import { D2R, destination } from "./hazard.js?v=6";
+import { D2R, destination } from "./hazard.js?v=7";
 
 export function ll2v(lon, lat, r = 1, out = new THREE.Vector3()) {
   const phi = (lon + 180) * D2R, c = Math.cos(lat * D2R);
@@ -15,6 +15,7 @@ function v2ll(v) {
 }
 
 const QUAKE_VS = `
+uniform float uClipOn; uniform vec3 uClipA, uClipB;
 attribute float aMag; attribute float aYear; attribute float aDep; attribute float aMain; attribute vec3 aCol;
 uniform float uMinMag, uY0, uY1, uMaxDep, uMainOnly, uScale, uFlash;
 varying vec3 vCol; varying float vA;
@@ -24,6 +25,7 @@ void main() {
   vCol = mix(aCol, vec3(1.0), fresh * 0.6);
   vA = mix(0.62, 1.0, fresh);
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  if (uClipOn > 0.5 && dot(uClipA, position) < 0.0 && dot(uClipB, position) < 0.0) vis = 0.0;
   gl_Position = vis > 0.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
   gl_PointSize = (2.0 + pow(max(aMag - 4.6, 0.0), 1.9) * 1.25) * uScale * (1.0 + fresh);
 }`;
@@ -35,13 +37,18 @@ void main() {
   float edge = smoothstep(1.0, 0.72, d);
   gl_FragColor = vec4(vCol * mix(0.55, 1.0, smoothstep(1.0, 0.55, d)), vA * edge);
 }`;
+const DEEP_VS = `
+attribute float aMag; attribute vec3 aCol; uniform float uScale; varying vec3 vCol; varying float vA;
+void main() { vCol = aCol; vA = 0.8; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = (1.6 + pow(max(aMag - 4.6, 0.0), 1.9) * 0.9) * uScale; }`;
 const MARK_VS = `
+uniform float uClipOn; uniform vec3 uClipA, uClipB;
 attribute float aSize; attribute float aPulse; attribute vec3 aCol;
 uniform float uTime, uPR;
 varying vec3 vCol; varying float vPulse;
 void main() {
   vCol = aCol; vPulse = aPulse;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  bool cutAway = uClipOn > 0.5 && dot(uClipA, position) < 0.0 && dot(uClipB, position) < 0.0;
+  gl_Position = cutAway ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   gl_PointSize = aSize * uPR * (1.0 + aPulse * 0.9);
 }`;
 const MARK_FS = `
@@ -66,6 +73,11 @@ export class Globe {
     this.pr = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.pr);
     this.renderer.setClearColor(0x070b10, 1);
+    this.renderer.localClippingEnabled = true;
+    this.clipPlanes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)];
+    this.clipU = { uClipOn: { value: 0 }, uClipA: { value: new THREE.Vector3() }, uClipB: { value: new THREE.Vector3() } };
+    this.clipMats = new Set(); this.cut = { on: false, lon: 0, width: 90 }; this.intVis = {}; this.strokes = {}; this.band = 6; this.exag = 3;
+    this.faceMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.01, 50);
     this.view = { lon: 100, lat: 18, dist: window.innerWidth < 700 ? 5.6 : 3.3 };
@@ -77,7 +89,7 @@ export class Globe {
     this.showLabels = true;
     this.handlers = { click: null, hover: null };
 
-    const globeMat = new THREE.MeshBasicMaterial({ color: 0x0c151f });
+    const globeMat = this._clip(new THREE.MeshBasicMaterial({ color: 0x0c151f }));
     this.sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), globeMat);
     this.scene.add(this.sphere);
     // atmosphere rim
@@ -90,10 +102,11 @@ export class Globe {
 
     this.hazTex = null;
     this.hazard = new THREE.Mesh(new THREE.SphereGeometry(1.0012, 128, 64),
-      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.85 }));
+      this._clip(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.85 })));
     this.hazard.visible = false; this.hazard.renderOrder = 1;
     this.scene.add(this.hazard); this.layers.hazard = this.hazard;
 
+    this.interior = new THREE.Group(); this.interior.visible = false; this.scene.add(this.interior);
     this.ringGroup = new THREE.Group(); this.ringGroup.renderOrder = 5; this.scene.add(this.ringGroup);
     this._initMarkers();
     this._bind();
@@ -129,7 +142,8 @@ export class Globe {
     g.fill("evenodd");
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    this.sphere.material = new THREE.MeshBasicMaterial({ map: tex });
+    this.clipMats.delete(this.sphere.material);
+    this.sphere.material = this._clip(new THREE.MeshBasicMaterial({ map: tex }));
   }
 
   /** lines: array of Int16Array (lon*100, lat*100 pairs); colors: per-line [r,g,b] or one colour. */
@@ -151,7 +165,7 @@ export class Globe {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos.subarray(0, k), 3));
     geo.setAttribute("color", new THREE.BufferAttribute(col.subarray(0, k), 3));
-    const obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: opacity < 1, opacity, depthWrite: false }));
+    const obj = new THREE.LineSegments(geo, this._clip(new THREE.LineBasicMaterial({ vertexColors: true, transparent: opacity < 1, opacity, depthWrite: false })));
     obj.renderOrder = 2;
     if (this.layers[name]) this.scene.remove(this.layers[name]);
     this.layers[name] = obj; this.scene.add(obj);
@@ -183,7 +197,8 @@ export class Globe {
     geo.setAttribute("aMain", new THREE.BufferAttribute(cat.main, 1));
     geo.setAttribute("aCol", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.1);
-    this.quakeU = { uMinMag: { value: 5.5 }, uY0: { value: 1900 }, uY1: { value: 2100 }, uMaxDep: { value: 800 }, uMainOnly: { value: 0 }, uScale: { value: 1 }, uFlash: { value: 0 } };
+    this.deepMat = new THREE.ShaderMaterial({ uniforms: { uScale: { value: 1 } }, vertexShader: DEEP_VS, fragmentShader: QUAKE_FS, transparent: true, depthWrite: false });
+    this.quakeU = { ...this.clipU, uMinMag: { value: 5.5 }, uY0: { value: 1900 }, uY1: { value: 2100 }, uMaxDep: { value: 800 }, uMainOnly: { value: 0 }, uScale: { value: 1 }, uFlash: { value: 0 } };
     const pts = new THREE.Points(geo, new THREE.ShaderMaterial({ uniforms: this.quakeU, vertexShader: QUAKE_VS, fragmentShader: QUAKE_FS, transparent: true, depthWrite: false }));
     pts.renderOrder = 3; pts.visible = false;
     this.layers.quakes = pts; this.scene.add(pts);
@@ -193,7 +208,7 @@ export class Globe {
 
   // ---- markers, rings, labels --------------------------------------------
   _initMarkers() {
-    this.markU = { uTime: { value: 0 }, uPR: { value: this.pr } };
+    this.markU = { ...this.clipU, uTime: { value: 0 }, uPR: { value: this.pr } };
     this.markers = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: this.markU, vertexShader: MARK_VS, fragmentShader: MARK_FS, transparent: true, depthWrite: false }));
     this.markers.renderOrder = 6; this.markers.frustumCulled = false;
     this.scene.add(this.markers);
@@ -227,6 +242,95 @@ export class Globe {
   }
   /** cities sorted by population, largest first */
   setLabels(cities) { this.labels = cities; this._labelsDirty = true; }
+
+
+  // ---- cutaway and interior -----------------------------------------------
+  _clip(mat) { this.clipMats.add(mat); mat.clipIntersection = true; mat.clippingPlanes = this.cut.on ? this.clipPlanes : null; mat.needsUpdate = true; return mat; }
+  inCut(lon) { return this.cut.on && Math.abs(((lon - this.cut.lon + 540) % 360) - 180) < this.cut.width / 2; }
+
+  /** Open or close a pole-to-pole wedge centred on a longitude. */
+  setCut(o) {
+    Object.assign(this.cut, o);
+    const c = this.cut, tan = (lon, sign) => { const p = (lon + 180) * D2R; return new THREE.Vector3(Math.sin(p) * sign, 0, Math.cos(p) * sign); };
+    this.clipPlanes[0].normal.copy(tan(c.lon - c.width / 2, -1)); this.clipPlanes[1].normal.copy(tan(c.lon + c.width / 2, 1));
+    this.clipU.uClipOn.value = c.on ? 1 : 0;
+    this.clipU.uClipA.value.copy(this.clipPlanes[0].normal); this.clipU.uClipB.value.copy(this.clipPlanes[1].normal);
+    for (const m of this.clipMats) { const want = c.on ? this.clipPlanes : null; if (m.clippingPlanes !== want) { m.clippingPlanes = want; m.needsUpdate = true; } }
+    this._buildInterior(); this._labelsDirty = true;
+  }
+  /** shells: [{key, d0, d1, inner:[r,g,b], outer:[r,g,b]}], depths in km */
+  setShells(shells) {
+    const lin = (c) => c.map((x) => Math.pow(x, 2.2));          // vertex colours are linear; inputs are sRGB
+    this.shells = shells.map((s) => ({ ...s, inner: lin(s.inner), outer: lin(s.outer) })); this._buildInterior();
+  }
+  /** Depth in km -> drawing radius. The top 700 km can be stretched so slabs and melt zones are readable. */
+  rOf(d) {
+    const k = this.exag, top = 1 - 700 * k / 6371;
+    return d <= 700 ? 1 - d * k / 6371 : top * (6371 - d) / (6371 - 700);
+  }
+  setExaggeration(k) { this.exag = k; this._buildInterior(); }
+  /** Which cut face (if any) a longitude lies just inside of: returns the face longitude nudged into the slice. */
+  _faceFor(lon) {
+    if (!this.cut.on) return null;
+    const c = this.cut, band = Math.min(this.band, c.width / 2);
+    const dl = ((lon - (c.lon - c.width / 2) + 540) % 360) - 180, dr = ((lon - (c.lon + c.width / 2) + 540) % 360) - 180;
+    if (dl >= 0 && dl <= band) return c.lon - c.width / 2 + 0.12;
+    if (dr <= 0 && dr >= -band) return c.lon + c.width / 2 - 0.12;
+    return null;
+  }
+  setInteriorVisible(key, on) { this.intVis[key] = on; this._buildInterior(); }
+  /** Radial strokes inside the Earth: [{lon, lat, d0, d1}], depths in km */
+  setInteriorStrokes(key, list, color, onFace) { this.strokes[key] = { list, color, onFace }; this._buildInterior(); }
+  setDeepQuakes(cat) { this.deepCat = cat; this._buildInterior(); }
+
+  _buildInterior() {
+    const g = this.interior;
+    for (const c of [...g.children]) { c.geometry.dispose(); g.remove(c); }
+    g.visible = this.cut.on;
+    if (!this.cut.on) return;
+    const c = this.cut, v = new THREE.Vector3(), N = 96;
+    // the two cut faces: half-discs banded by shell
+    for (const lon of [c.lon - c.width / 2, c.lon + c.width / 2]) {
+      for (const s of this.shells || []) {
+        if (this.intVis[s.key] === false) continue;
+        const pos = new Float32Array((N + 1) * 6), col = new Float32Array((N + 1) * 6), idx = [];
+        for (let i = 0; i <= N; i++) {
+          const lat = -90 + 180 * i / N;
+          ll2v(lon, lat, this.rOf(s.d1), v); pos.set([v.x, v.y, v.z], i * 6); col.set(s.inner, i * 6);
+          ll2v(lon, lat, this.rOf(s.d0), v); pos.set([v.x, v.y, v.z], i * 6 + 3); col.set(s.outer, i * 6 + 3);
+          if (i < N) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
+        g.add(new THREE.Mesh(geo, this.faceMat));
+      }
+    }
+    // radial strokes (magma columns, plumes) inside the opened wedge
+    for (const key in this.strokes) {
+      if (this.intVis[key] === false) continue;
+      const { list, color, onFace } = this.strokes[key], pts = [];
+      for (const s of list) {
+        const lon = onFace ? this._faceFor(s.lon) : this.inCut(s.lon) ? s.lon : null;
+        if (lon == null) continue;
+        pts.push(ll2v(lon, s.lat, this.rOf(s.d1)).clone(), ll2v(lon, s.lat, this.rOf(s.d0)).clone());
+      }
+      if (!pts.length) continue;
+      const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
+      line.renderOrder = 4; g.add(line);
+    }
+    // earthquakes at their true depth
+    if (this.deepCat && this.intVis.deep !== false) {
+      const cat = this.deepCat, pos = [], mag = [], col = [], src = this.layers.quakes.geometry.attributes.aCol.array;
+      for (let i = 0; i < cat.n; i++) {
+        const lon = this._faceFor(cat.lon[i]);                 // drawn as a cross-section on the nearer cut face
+        if (lon == null) continue;
+        ll2v(lon, cat.lat[i], this.rOf(cat.dep[i]), v); pos.push(v.x, v.y, v.z); mag.push(cat.mag[i]); col.push(src[i * 3], src[i * 3 + 1], src[i * 3 + 2]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("aMag", new THREE.Float32BufferAttribute(mag, 1)); geo.setAttribute("aCol", new THREE.Float32BufferAttribute(col, 3));
+      const pts = new THREE.Points(geo, this.deepMat); pts.renderOrder = 4; pts.frustumCulled = false; g.add(pts);
+    }
+  }
 
   // ---- camera -------------------------------------------------------------
   flyTo(lon, lat, dist) { this.target = { lon, lat, dist: dist ?? Math.min(this.view.dist, 2.1) }; this.vel.lon = this.vel.lat = 0; }
@@ -267,6 +371,7 @@ export class Globe {
       const f = Math.exp(-dt * 3.2); this.vel.lon *= f; this.vel.lat *= f;
     }
     this._applyView();
+    if (this.deepMat) this.deepMat.uniforms.uScale.value = this.pr * Math.pow(2.3 / (v.dist - 0.55), 0.75);
     if (this.quakeU) this.quakeU.uScale.value = this.pr * Math.pow(2.3 / (v.dist - 0.55), 0.75);
     this.markU.uTime.value = t / 1000;
     this.renderer.render(this.scene, this.camera);
@@ -288,6 +393,7 @@ export class Globe {
     const placed = []; let k = 0;
     for (const c of this.labels) {
       if (c.pop < minPop || k >= max) break;
+      if (this.inCut(c.lon)) continue;
       const p = this.project(c.lon, c.lat);
       if (!p || p[0] < 0 || p[1] < 60 || p[0] > this.w || p[1] > this.h) continue;
       if (placed.some((q) => Math.abs(q[0] - p[0]) < 90 && Math.abs(q[1] - p[1]) < 16)) continue;

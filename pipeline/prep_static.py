@@ -103,3 +103,18 @@ pop = np.bincount(iy * NLON + ix, allc[:, 2], NLON * NLAT)
 q = np.round(np.log10(pop + 1) / 8 * 65535).astype("<u2")
 open(os.path.join(WEB, "population.bin"), "wb").write(q.tobytes())
 print("population grid: %.2f billion people in %d places" % (pop.sum() / 1e9, len(allc)))
+
+# ---- volcanoes (Smithsonian Global Volcanism Program list, via plotly/datasets) ---
+import csv
+ERA = {"D1": "1964 or later", "D2": "1900–1963", "D3": "1800–1899", "D4": "1700–1799", "D5": "1500–1699",
+       "D6": "AD 1–1499", "D7": "before AD 1 (Holocene)", "U": "undated, probably Holocene", "Q": "Quaternary"}
+vp = os.path.join(RAW, "volc", "volcano_db.csv")
+if os.path.exists(vp):
+    rows = [r for r in csv.DictReader(open(vp, encoding="latin-1")) if r["Latitude"] and r["Longitude"]]
+    recent = {"D1": 3, "D2": 2, "D3": 2, "D4": 1, "D5": 1}
+    dump({"name": [r["Volcano Name"] for r in rows], "country": [r["Country"] for r in rows],
+          "lon": [round(float(r["Longitude"]), 3) for r in rows], "lat": [round(float(r["Latitude"]), 3) for r in rows],
+          "elev": [int(float(r["Elev"])) if r["Elev"] else None for r in rows], "type": [r["Type"] for r in rows],
+          "last": [ERA.get(r["Last Known"].strip(), "unknown") for r in rows],
+          "rank": [recent.get(r["Last Known"].strip(), 0) for r in rows]}, os.path.join(WEB, "volcanoes.json"))
+    print("volcanoes", len(rows))
