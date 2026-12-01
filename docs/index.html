@@ -217,6 +217,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
         <div>
           <h3>Forecast</h3>
           <p>Pick a magnitude, a distance and a number of years. The globe colors every place by the chance of at least one such earthquake. Click anywhere for a report: the probability, how it changes with magnitude, what the record shows nearby and which mapped faults are closest.</p>
+          <p>Switch the map to "Right now" to see the next 1 to 90 days, with the fading aftershock activity of recent earthquakes added from the live feed. Or type a question in plain words, such as "chance of a magnitude 7 near Tokyo in 30 years", and get the number with the calculation behind it.</p>
           <p class="who">For planners ranking cities, and anyone asking "what about where I live?"</p>
         </div>
         <figure><img src="assets/shot-forecast.jpg" width="2040" height="1230" loading="lazy" alt="The forecast view: a globe colored by earthquake probability, with a location report for Santiago, Chile."></figure>
@@ -247,7 +248,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
       <div class="tool text">
         <div>
           <h3>Model</h3>
-          <p>How the forecast is built, what it was tested against, which inputs matter most and where it is weakest. There is a short glossary for anyone new to magnitudes, b-values and intensity scales, and CSV and GeoJSON exports for anyone who wants the numbers.</p>
+          <p>How the forecast is built, what it was tested against, which inputs matter most and where it is weakest. You can load the trained model itself and run it in your browser: it recomputes the forecast as new earthquakes arrive and for what-if earthquakes, and it checks itself against the training code. There is a short glossary for anyone new to magnitudes, b-values and intensity scales, and CSV and GeoJSON exports for anyone who wants the numbers.</p>
         </div>
       </div>
     </div>

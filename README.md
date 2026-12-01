@@ -33,6 +33,22 @@ Built for emergency planners, scientists and students.
   used once, afterwards.
 - **Larger magnitudes:** tapered Gutenberg–Richter with a local b-value and a corner magnitude by tectonic setting.
 
+### Running in the browser
+
+- **Short-term outlook.** The "Right now" map layer adds a generic aftershock model (Reasenberg &
+  Jones 1989) around the past three years of M ≥ 5.5 earthquakes and the live USGS feed, for the
+  next 1–90 days. The feed is re-read every five minutes.
+- **Live model.** `docs/app/data/engine.bin.gz` (8 MB, loaded on request) holds the 675 trained
+  trees and the inputs they need. `docs/app/src/engine.js` evaluates them in JavaScript, adds new
+  or hypothetical earthquakes to the inputs and recomputes the forecast within 1,000 km. Given the
+  same inputs it reproduces the training code's output exactly on 3,000 test cells; stored inputs
+  are rounded to 16 bits, so updates are applied as relative changes to the published map.
+- **Questions.** `docs/app/src/ask.js` turns a typed question into one calculator call with a
+  rule-based parser. An optional open-source language model (Qwen2.5 1.5B via WebLLM, about 1 GB,
+  WebGPU only) can choose the calculator and resolve a place name. It never supplies numbers:
+  those are read from the question or taken from fixed defaults, and every figure shown comes
+  from the forecast code. The language-model path has only been tested with a stand-in model.
+
 ### Pseudo-prospective test
 
 Trained only on data before 2016, scored on 2016–2026, against a tuned smoothed-seismicity
@@ -90,4 +106,4 @@ python3 pipeline/build_model.py       # features, training, test, export (about 
 - Basemap: Natural Earth via world-atlas. Cities: GeoNames (CC BY 4.0)
 - Intensity: Allen, Wald & Worden 2012. Aftershocks: Reasenberg & Jones 1989. Declustering: Gardner & Knopoff 1974. Corner magnitudes after Bird & Kagan 2004
 - Volcanoes: Smithsonian Global Volcanism Program list (older edition, via plotly/datasets). Hotspot positions are approximate
-- Rendering: three.js (MIT)
+- Rendering: three.js (MIT). Optional language model: WebLLM (Apache-2.0) with Qwen2.5-1.5B-Instruct (Apache-2.0), fetched from jsDelivr and Hugging Face only when the user asks for it

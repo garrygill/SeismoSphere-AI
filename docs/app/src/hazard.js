@@ -54,6 +54,21 @@ export class Forecast {
     return iy * this.nlon + ix;
   }
 
+  /** Call fn(cell, distanceKm) for every cell whose centre lies within km of a point. */
+  spread(lon, lat, km, fn) {
+    const { nlon, nlat, d } = this, dlat = km / 111.19, p1 = lat * D2R, s1 = Math.sin(p1), c1 = Math.cos(p1), lim = Math.cos(km / RE);
+    const y0 = Math.max(0, Math.floor((lat - dlat + 90) / d)), y1 = Math.min(nlat - 1, Math.floor((lat + dlat + 90) / d));
+    for (let iy = y0; iy <= y1; iy++) {
+      const la = (-90 + (iy + 0.5) * d) * D2R, s2 = Math.sin(la), c2 = Math.cos(la), cm = (lim - s1 * s2) / (c1 * c2);
+      const span = cm <= -1 ? nlon / 2 : cm >= 1 ? 0 : Math.min(nlon / 2, Math.ceil(Math.acos(cm) / D2R / d) + 1);
+      const all = span >= nlon / 2, ix0 = all ? 0 : Math.floor((lon + 180) / d) - span, cnt = all ? nlon : 2 * span + 1;
+      for (let k = 0; k < cnt; k++) {
+        const ix = ((ix0 + k) % nlon + nlon) % nlon, cosd = s1 * s2 + c1 * c2 * Math.cos((-180 + (ix + 0.5) * d - lon) * D2R);
+        if (cosd >= lim) fn(iy * nlon + ix, Math.acos(Math.min(1, cosd)) * RE);
+      }
+    }
+  }
+
   /** Factor that turns the M>=5 rate of cell i into the M>=m rate: tapered Gutenberg-Richter. */
   scale(i, m) {
     const mc = this.mc[i];

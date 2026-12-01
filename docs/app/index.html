@@ -121,6 +121,13 @@ tr.pick:hover td { background: var(--raise); }
 .bar div { height: 8px; background: var(--raise); border-radius: 3px; overflow: hidden; }
 .bar div i { display: block; height: 100%; background: var(--accent); }
 .bar span:last-child { text-align: right; font-family: var(--mono); color: var(--dim); }
+.answer { border: 1px solid var(--accent); border-radius: 10px; padding: 12px 14px; background: rgba(88, 196, 221, .07); gap: 8px; }
+.answer .q { color: var(--dim); font-style: italic; }
+.answer .q::before { content: "“"; } .answer .q::after { content: "”"; }
+.chips { display: flex; flex-direction: column; gap: 6px; }
+.chips button { text-align: left; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 13px; }
+.chips button:hover { border-color: var(--accent); }
+.search li.ask { color: var(--accent); }
 .callout { border-left: 2px solid var(--warn); padding: 2px 0 2px 12px; color: var(--dim); font-size: 12.5px; }
 .empty { color: var(--dim); display: flex; flex-direction: column; gap: 10px; }
 .empty ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
@@ -230,7 +237,7 @@ tr.pick:hover td { background: var(--raise); }
   <div id="status"><i></i><span>Connecting to USGS live feed…</span></div>
   <button id="searchbtn" aria-label="Find a city" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   <div class="search">
-    <input id="q" type="search" placeholder="Find a city…" autocomplete="off" aria-label="Find a city">
+    <input id="q" type="search" placeholder="Find a city or ask a question…" autocomplete="off" aria-label="Find a city or ask a question">
     <ul id="qlist" hidden></ul>
   </div>
 </header>
@@ -249,13 +256,15 @@ tr.pick:hover td { background: var(--raise); }
       <p class="note">Probability of <b>at least one</b> shallow earthquake of the chosen size, within the chosen distance of each point, during the chosen period.</p>
       <div class="row"><label for="f-mag">Magnitude ≥</label><input id="f-mag" type="range" min="5" max="8.5" step="0.1" value="6"><output id="f-mag-o">6.0</output></div>
       <div class="row"><label>Within</label><div class="seg" id="f-rad"><button data-v="50">50</button><button data-v="100" aria-pressed="true">100</button><button data-v="200">200</button><button data-v="300">300 km</button></div></div>
-      <div class="row"><label>Next</label><div class="seg" id="f-hor"><button data-v="1">1</button><button data-v="5">5</button><button data-v="10">10</button><button data-v="30" aria-pressed="true">30</button><button data-v="50">50 yr</button></div></div>
+      <div class="row" id="f-days-row" hidden><label>Next</label><div class="seg" id="f-days"><button data-v="1">1</button><button data-v="7">7</button><button data-v="30" aria-pressed="true">30</button><button data-v="90">90 days</button></div></div>
+      <div class="row" id="f-hor-row"><label>Next</label><div class="seg" id="f-hor"><button data-v="1">1</button><button data-v="5">5</button><button data-v="10">10</button><button data-v="30" aria-pressed="true">30</button><button data-v="50">50 yr</button></div></div>
     </section>
     <section>
       <h2>Map layer</h2>
       <div class="row"><label for="f-layer">Show</label><select id="f-layer">
         <option value="model">Chance of an earthquake (ML forecast)</option>
         <option value="risk">People at risk (chance × population)</option>
+        <option value="now">Right now (next days, with aftershocks)</option>
         <option value="change">Recent change (last 15 years vs before)</option>
         <option value="reference">Reference: smoothed seismicity only</option>
         <option value="ratio">ML ÷ reference (where they differ)</option>
@@ -358,6 +367,14 @@ tr.pick:hover td { background: var(--raise); }
         <li>the closest mapped active faults and plate boundary</li>
       </ol>
       <p class="note">Drag to rotate, scroll or pinch to zoom.</p>
+      <h3 style="margin-top:8px">Or ask a question</h3>
+      <div class="chips">
+        <button data-ask="Chance of a magnitude 7 near Tokyo in 30 years?">Chance of a magnitude 7 near Tokyo in 30 years?</button>
+        <button data-ask="Which cities in Chile are most at risk?">Which cities in Chile are most at risk?</button>
+        <button data-ask="What if a magnitude 7.5 hit Istanbul?">What if a magnitude 7.5 hit Istanbul?</button>
+        <button data-ask="Aftershock risk near Anchorage this week?">Aftershock risk near Anchorage this week?</button>
+      </div>
+      <p class="note">Type your own in the search box. The answer is calculated on your device.</p>
     </div>
   </div>
 </aside>
@@ -381,6 +398,6 @@ tr.pick:hover td { background: var(--raise); }
 <div id="tip" hidden></div>
 <div id="loading"><img src="../assets/logo.png" alt="" width="84" height="84"><b>SeismoSphere <em>AI</em></b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
 
-<script type="module" src="src/app.js?v=8"></script>
+<script type="module" src="src/app.js?v=9"></script>
 </body>
 </html>

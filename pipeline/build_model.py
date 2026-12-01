@@ -313,6 +313,112 @@ def main():
     Y = {t0: target(t0, t0 + HORIZON) for t0 in TRAIN_T0 + [TEST_T0]}
     log("feature matrices built: %d features, %d training folds" % (len(FEATS), len(TRAIN_T0)))
 
+    ALL_T0 = TRAIN_T0 + [2008.0, 2010.0, 2012.0, 2014.0, TEST_T0]
+    for t in ALL_T0:
+        if t not in F:
+            F[t] = features(t); Y[t] = target(t, t + HORIZON)
+
+    def fit_rows(t0s, seed, hp):
+        Xtr = np.concatenate([F[t] for t in t0s])
+        ytr = np.concatenate([Y[t] / HORIZON / W for t in t0s])
+        wtr = np.concatenate([W for _ in t0s])
+        dead = (Xtr[:, 3] < -10.5) & (ytr == 0)
+        keep = ~dead | (np.random.default_rng(seed).random(len(ytr)) < 0.1)
+        wtr = np.where(dead, wtr * 10, wtr)[keep]; Xtr = Xtr[keep]; ytr = ytr[keep]
+        p = dict(loss="poisson", max_iter=300, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=200,
+                 l2_regularization=1.0, random_state=seed)
+        p.update(hp)
+        m = HistGradientBoostingRegressor(**p)
+        m.fit(Xtr, ytr, sample_weight=wtr)
+        return m
+
+    def fit_final(seed, hp):
+        return fit_rows(ALL_T0, seed, hp)
+
+    def export_engine(final_models, rawf_eq, rawf, pfl):
+        """Write the trees and the raw inputs they need, for the in-browser engine."""
+        import gzip, pickle
+        with open(os.path.join(WORK, "final_models.pkl"), "wb") as fh:
+            pickle.dump(final_models, fh)
+        k = NSEG - 1
+        def window_sum(w):
+            ys = np.floor(tend) + 1 - w
+            return (K45[1, k] - K45[1, int(ys) - 1974], tend - ys) if ys >= 1974 else (K45[1, k], tend - T_START)
+        r5, r10, r20 = window_sum(5), window_sum(10), window_sum(20)
+        acc = [("k5_40", K5[0, k]), ("k5_80", K5[1, k]), ("k5_160", K5[2, k]), ("k5_320", K5[3, k]),
+               ("k45_40", K45[0, k]), ("k45_80", K45[1, k]), ("k45_160", K45[2, k]), ("ka", KA[k]), ("kall", KALL[k]),
+               ("r5", r5[0]), ("r10", r10[0]), ("r20", r20[0]), ("k6", K6[k]), ("kh", KH[k]), ("mmax", mmax[k]),
+               ("kdeep", KDEEP[k]), ("kany", KANY[k]), ("kdep10", KDEP[k].astype(float) + 10.0 * KANY[k]), ("km0", KM0[k]), ("km1", KM1[k])]
+        arrays, grids = [], []
+        for name, a in acc:
+            a = np.maximum(np.asarray(a, float), 0.0)        # window differences of float32 sums can dip below zero
+            if name in ("r5", "r10", "r20"):
+                grids.append(dict(name=name, kind="raw")); arrays.append((name, np.asarray(dict(acc)[name], "<f4"))); continue
+            if name == "mmax":
+                lo, hi, q = 0.0, 10.0, np.round(a / 10.0 * 65535)
+                grids.append(dict(name=name, kind="linear", lo=lo, hi=hi))
+            else:
+                la = np.log10(a + 1e-13); lo, hi = -13.0, float(max(la.max(), -12.0)) + 1e-6
+                q = np.round((la - lo) / (hi - lo) * 65535)
+                grids.append(dict(name=name, kind="log", lo=lo, hi=hi, eps=1e-13))
+            arrays.append((name, q.astype("<u2")))
+        used = {}
+        for m in final_models:
+            for it in m._predictors:
+                nd = it[0].nodes; nd = nd[nd["is_leaf"] == 0]
+                for f_, t_ in zip(nd["feature_idx"], nd["num_threshold"]):
+                    used.setdefault(int(f_), set()).add(float(t_))
+        for j, name in enumerate(S_names):
+            # a cell's code is the number of thresholds below its value, so every tree test comes out exactly as in training
+            thr_j = np.array(sorted(used.get(len(names_t) + j, [])), "<f8")
+            grids.append(dict(name=name, kind="static"))
+            arrays.append((name, np.searchsorted(thr_j, STRUCT[:, j].astype(float), side="left").astype("<u2")))
+            arrays.append(("thr_" + name, thr_j))
+        feat, flags, left, right, thr, val, starts, bases, model_trees = [], [], [], [], [], [], [0], [], []
+        for m in final_models:
+            bases.append(float(np.ravel(m._baseline_prediction)[0])); model_trees.append(len(m._predictors))
+            for it in m._predictors:
+                nd = it[0].nodes; off = starts[-1]
+                feat.append(nd["feature_idx"].astype("u1")); thr.append(nd["num_threshold"].astype("<f8")); val.append(nd["value"].astype("<f8"))
+                flags.append((nd["is_leaf"].astype("u1") | (nd["missing_go_to_left"].astype("u1") << 1)))
+                left.append((nd["left"].astype("<u4") + off)); right.append((nd["right"].astype("<u4") + off))
+                starts.append(off + len(nd))
+        arrays += [("tree_feat", np.concatenate(feat)), ("tree_flags", np.concatenate(flags)), ("tree_left", np.concatenate(left).astype("<u4")),
+                   ("tree_right", np.concatenate(right).astype("<u4")), ("tree_thr", np.concatenate(thr)), ("tree_val", np.concatenate(val)),
+                   ("tree_start", np.array(starts, "<u4"))]
+        rng = np.random.default_rng(1)
+        live = np.where(rawf_eq > np.quantile(rawf_eq, 0.6))[0]
+        tidx = np.sort(rng.choice(live, 3000, replace=False))
+        arrays += [("test_idx", tidx.astype("<u4")), ("test_pred", rawf_eq[tidx].astype("<f8")),
+                   ("test_dyn", np.ascontiguousarray(F[tend][tidx, :len(names_t)], "<f4").ravel())]
+        blob, table = b"", []
+        for name, a in arrays:
+            pad = (-len(blob)) % 8; blob += b"\0" * pad
+            table.append(dict(name=name, dtype=a.dtype.str.lstrip("<|"), offset=len(blob), length=int(a.size)))
+            blob += a.tobytes()
+        head = json.dumps(dict(version=2, features=FEATS, n_dynamic=len(names_t), grids=grids, arrays=table, bases=bases, model_trees=model_trees,
+                               tend=tend, t_start=T_START, eps=EPS, window_years=[r5[1], r10[1], r20[1]], floor=pfl, total_raw=float(rawf.sum()),
+                               sigmas=dict(k5=SIG5, k45=SIG45, adaptive_bins=BINS.tolist()), mc=MC, zmax=ZMAX,
+                               nlon=NLON, nlat=NLAT, d=D), separators=(",", ":")).encode()
+        head += b" " * ((-len(head) - 4) % 8)
+        with gzip.open(os.path.join(WEB, "engine.bin.gz"), "wb", compresslevel=9) as f:
+            f.write(struct.pack("<I", len(head))); f.write(head); f.write(blob)
+        log("engine exported: %d trees, %d nodes, %.1f MB raw, %.1f MB gzipped" % (len(starts) - 1, starts[-1], (len(blob) + len(head)) / 1e6,
+            os.path.getsize(os.path.join(WEB, "engine.bin.gz")) / 1e6))
+
+    if os.environ.get("ENGINE_ONLY"):          # re-export the browser engine without repeating selection and test
+        old = json.load(open(os.path.join(WEB, "model.json")))
+        hp = old["model"]["hyper"]; pfl = old["model"]["post"]["floor"]
+        pk = os.path.join(WORK, "final_models.pkl")
+        if os.path.exists(pk):
+            import pickle
+            final_models = pickle.load(open(pk, "rb"))
+        else:
+            final_models = [fit_final(s, hp) for s in SEEDS]
+        rawf_eq = np.mean([m.predict(F[tend]) for m in final_models], 0)
+        export_engine(final_models, rawf_eq, rawf_eq * W, pfl)
+        return
+
     # ---- scoring helpers -------------------------------------------------
     UNI = AREA / AREA.sum()
     def pdf(rate, floor=0.0):
@@ -462,7 +568,9 @@ def main():
     for t in ALL_T0:
         if t not in F:
             F[t] = features(t); Y[t] = target(t, t + HORIZON)
-    rawf = np.mean([fit(ALL_T0, seed=s, **hp).predict(F[tend]) for s in SEEDS], 0) * W
+    final_models = [fit(ALL_T0, seed=s, **hp) for s in SEEDS]
+    rawf_eq = np.mean([m.predict(F[tend]) for m in final_models], 0)      # per equatorial-cell area
+    rawf = rawf_eq * W
     fc = post(rawf, ada_pdf(tend), pw, psig, pmix, pfl) * rawf.sum()
     rf = ref_pdf(tend) * ref_rate(tend).sum()
     log("final forecast: %.0f M>=5 mainshocks/yr (reference %.0f; observed 2016-26 %.0f/yr)" % (fc.sum(), rf.sum(), n_obs / HORIZON))
@@ -526,6 +634,8 @@ def main():
                   importance=imp),
     )
     dump(meta, os.path.join(WEB, "model.json"))
+
+    export_engine(final_models, rawf_eq, rawf, pfl)
     log("exported")
 
 

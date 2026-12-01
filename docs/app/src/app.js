@@ -1,10 +1,13 @@
-import { Globe } from "./globe.js?v=8";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=8";
-import { lineChart, barChart, esc } from "./charts.js?v=8";
+import { Globe } from "./globe.js?v=9";
+import { loadEngine } from "./engine.js?v=9";
+import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=9";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=9";
+import { lineChart, barChart, esc } from "./charts.js?v=9";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const T_START = 1973;
+const ENGINE_MB = "8";
 
 // ---- formatting ---------------------------------------------------------------
 const pct = (p) => p < 0.0005 ? "<0.1%" : p > 0.995 ? ">99%" : p < 0.0995 ? (p * 100).toFixed(1) + "%" : Math.round(p * 100) + "%";
@@ -36,7 +39,8 @@ const S = {
   tab: "forecast", mag: 6, radius: 100, years: 30, layer: "model", opacity: 0.85,
   cat: { minMag: 5.5, y0: 1973, y1: 2027, maxDep: 700, mainOnly: false, color: "depth" },
   scen: { mag: 7, depth: 15, lon: null, lat: null, label: "", ageDays: 0 },
-  point: null, field: null, playing: null, live: [], showLive: true, showVolc: false, sheet: "half",
+  point: null, field: null, playing: null, live: [], feed: [], showLive: true, showVolc: false, sheet: "half",
+  days: 30, seen: new Set(), answer: null, parents: [], whatIf: null,
 };
 let globe, fc, cat, places, population, volcanoes, cities, faults, faultMeta, plates, plateMeta, model;
 
@@ -70,12 +74,13 @@ async function init() {
   buildModelTab(); buildBigList(); bindUI(); bindSheet();
   globe.on("click", ([lon, lat], e) => {
     const ev = liveAt(e);
+    S.answer = null;
     if (ev) openLive(ev); else if (S.tab === "scenario") setScenario(lon, lat); else inspect(lon, lat);
   });
   globe.on("hover", hover);
   $("#loading").hidden = true;
-  loadLive();
-  window.seismosphere = window.feura = { S, globe, fc, inspect, setScenario, setTab };   // handy in the console
+  loadLive(); setInterval(loadLive, 5 * 60 * 1000);
+  window.seismosphere = window.feura = { S, globe, fc, inspect, setScenario, setTab, ask, lm, loadLiveModel, whatIf, getEngine: () => engine, setLmReady: (v) => { lmReady = v; } };   // handy in the console
 }
 
 // ---- narrow-screen sheet ---------------------------------------------------------
@@ -160,6 +165,7 @@ const LAYER_HELP = {
   model: "Long-term chance from the ML model. The colour scale is stretched at the top so the most likely stretches of a boundary stand apart from the rest.",
   risk: "Chance multiplied by the number of people living within the chosen distance. Bright areas are where many people are likely to have such an earthquake nearby. Remote boundaries fade out.",
   change: "The last 15 years compared with each place's own average since 1973. Orange is busier than usual, blue is quieter. Quiet does not mean safe, and it does not mean overdue.",
+  now: "The long-term chance for the chosen number of days, plus the fading aftershock activity of recent earthquakes (the past three years of the record and the live feed). It updates when the feed does.",
   reference: "The standard method: past earthquakes smoothed on a map, with no fault information.",
   ratio: "Where the ML model moves the forecast up or down relative to smoothed seismicity alone.",
   b: "How fast earthquake numbers fall with size. Low values mean a larger share of big events.",
@@ -185,9 +191,21 @@ function updateForecast() {
   // context grids for the current distance: people nearby, and recent against past mainshock counts
   S.popR = fc.discSum(population, S.radius).sum;
   S.pastR = fc.discSum(lens.past, S.radius).sum; S.recentR = fc.discSum(lens.recent, S.radius).sum;
+  S.stR = shortTermField();
+  const yrNow = S.days / 365.25, pNow = (i) => 1 - Math.exp(-(f[i] * yrNow + S.stR[i]));
+  $("#f-hor-row").hidden = S.layer === "now"; $("#f-days-row").hidden = S.layer !== "now";
   let legend;
   S.tipValue = (i) => pct(prob(f[i], S.years));
-  if (S.layer === "model" || S.layer === "reference") {
+  S.cellProb = (i) => prob(f[i], S.years);
+  S.tipNow = (i) => { const bg = f[i] * yrNow, tot = bg + S.stR[i]; return pct(1 - Math.exp(-tot)) + (tot > bg * 1.5 ? ` (${fx(tot / bg)} usual)` : ""); };
+  if (S.layer === "now") {
+    const r = ramp(RAMPS.prob);
+    for (let i = 0; i < n; i++) put(i, r(probT(pNow(i))), 1);
+    S.cellProb = pNow;
+    S.tipValue = (i) => { const bg = f[i] * yrNow, tot = bg + S.stR[i]; return pct(1 - Math.exp(-tot)) + (tot > bg * 1.5 ? ` · ${fx(tot / bg)} the usual` : ""); };
+    legend = { title: `Chance of at least one M ≥ ${S.mag.toFixed(1)} within ${S.radius} km in the next ${S.days} day${S.days > 1 ? "s" : ""}, with aftershocks of recent earthquakes`,
+      css: cssRamp(RAMPS.prob), ticks: [0.001, 0.01, 0.1, 0.5, 0.9, 0.99].map((p) => [probT(p), p < 0.01 ? "0.1%" : Math.round(p * 100) + "%"]) };
+  } else if (S.layer === "model" || S.layer === "reference") {
     const r = ramp(RAMPS.prob);
     for (let i = 0; i < n; i++) put(i, r(probT(prob(f[i], S.years))), 1);
     legend = { title: `Chance of at least one ${q}` + (S.layer === "reference" ? " · reference model" : ""),
@@ -231,7 +249,7 @@ function rankCities() {
   const rows = [], risk = S.layer === "risk";
   for (const c of cities) {
     if (c.pop < 1e6) break;
-    const i = fc.cell(c.lon, c.lat), p = prob(S.field[i], S.years);
+    const i = fc.cell(c.lon, c.lat), p = S.cellProb(i);
     rows.push([risk ? p * S.popR[i] : p, c, p, i]);
   }
   rows.sort((a, b) => b[0] - a[0] || b[1].pop - a[1].pop);
@@ -395,6 +413,7 @@ function inspect(lon, lat, keepView) {
       <div class="big">${pct(p)}<small>chance in ${T} yr</small></div>
       <p class="note">of at least one shallow <b>M ≥ ${m.toFixed(1)}</b> earthquake within <b>${R} km</b>. Smoothed seismicity alone gives ${pct(prob(rateRef, T))}.</p>
       <dl class="kv"><dt>Average time between such events</dt><dd>${fyears(1 / rate)}</dd>
+        <dt>Next ${S.days} days, with recent aftershocks</dt><dd>${S.tipNow(i)}</dd>
         <dt>Town and city residents within ${R} km</dt><dd>${fpop(Math.round(S.popR[i]))}</dd>
         <dt>M ≥ 5 mainshocks, last ${RECENT_YEARS} yr</dt><dd>${S.recentR[i]} (${(S.pastR[i] * RECENT_YEARS / lens.yearsPast).toFixed(1)} expected)</dd>
         <dt>Local b-value</dt><dd>${fc.b[i].toFixed(2)}</dd><dt>Corner magnitude used</dt><dd>${fc.mc[i].toFixed(1)}</dd></dl>
@@ -422,6 +441,7 @@ function inspect(lon, lat, keepView) {
     </section>
     <section><div class="btns"><button class="btn primary" id="r-scen">Run a shaking scenario here</button><button class="btn" id="r-json">Download report (JSON)</button></div>
       <p class="callout">A long-term statistical forecast. It cannot say when or exactly where an earthquake will happen and does not replace official national hazard maps or building codes.</p></section>`;
+  if (S.answer) $("#report").insertAdjacentHTML("afterbegin", S.answer);
   showSheet("right");
   if (!keepView) globe.flyTo(lon, lat);
 }
@@ -453,6 +473,8 @@ function renderScenario() {
   const ams = [...new Set([5, 6, Math.round((M - 1) * 10) / 10, M].filter((x) => x >= 5 && x <= M))].sort((a, b) => a - b);
   const back = fc.pointRate("model", lon, lat, Math.min(M, 8.5), 100);
   const strong = bands.filter((b) => b.level >= 7).reduce((a, b) => a + b.pop, 0);
+  S.scenSummary = { roman: c0 ? c0.roman.replace("+", "") : "III", label: c0 ? c0.label.toLowerCase() : "weak", strong };
+  const wi = S.whatIf && S.whatIf.lon === lon && S.whatIf.lat === lat && S.whatIf.mag === M ? S.whatIf : null;
   $("#report").innerHTML = `
     <section><h2>Scenario${s.time ? " · real event" : ""}</h2>
       <h3>M ${M.toFixed(1)}, ${h} km deep</h3>
@@ -477,8 +499,15 @@ function renderScenario() {
       </tbody></table>
       <p class="note">Generic aftershock decay (Reasenberg &amp; Jones 1989). Real sequences vary by a factor of several.</p>
     </section>
+    <section><h2>Effect on the long-term forecast</h2>
+      ${wi ? `<p class="note">With this earthquake added to the record, the model's chance of ${wi.q} at the epicentre goes from <b>${(wi.before * 100).toFixed(1)}%</b> to <b>${(wi.after * 100).toFixed(1)}%</b>, and the forecast changes by more than 5% in <b>${wi.n.toLocaleString()}</b> map cells. The map now shows the what-if forecast.</p>
+        <div class="btns"><button class="btn" id="r-whatif-reset">Remove what-if earthquakes</button></div>`
+        : `<p class="note">Add this earthquake to the model's inputs and recompute the forecast on your device. The model treats it as one more event in the record, so the change is usually small. The aftershock table above is the short-term effect.</p>
+        <div class="btns"><button class="btn" id="r-whatif">${engine ? "Add this earthquake to the forecast" : `Load the model and add this earthquake (${ENGINE_MB} MB)`}</button></div>`}
+    </section>
     <section><div class="btns"><button class="btn" id="r-fore">Long-term forecast here</button></div>
       <p class="callout">A first-order estimate from a point source on average ground (Allen, Wald &amp; Worden 2012). Real shaking depends on rupture extent, direction and local soils and can differ by one intensity unit or more. For a real event use USGS ShakeMap and PAGER.</p></section>`;
+  if (S.answer) $("#report").insertAdjacentHTML("afterbegin", S.answer);
   showSheet("right");
 }
 
@@ -543,6 +572,273 @@ function volcanoAt(e) {
   return best;
 }
 
+// ---- short-term outlook -----------------------------------------------------------
+// Generic aftershock decay (Reasenberg & Jones 1989) around recent earthquakes, added to the long-term rate.
+const RJ = { a: -1.67, b: 0.91, c: 0.05, p: 1.08 };
+const DAY_OPTS = [1, 7, 30, 90];
+const msOf = (i) => Date.UTC(1900, 0, 1) + cat.tmin[i] * 60000;
+const catEndMs = () => msOf(cat.n - 1);
+const fx = (x) => (x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString()) + "×";
+function recentCatalog(years, minMag) {
+  const out = [], y0 = model.catalog.end - years;
+  for (let i = cat.n - 1; i >= 0 && cat.year[i] >= y0; i--) if (cat.mag[i] >= minMag) out.push({ lon: cat.lon[i], lat: cat.lat[i], depth: cat.dep[i], mag: cat.mag[i], t: msOf(i), place: places.get(i) || "" });
+  return out;
+}
+function shortTermField() {
+  const now = Date.now(), end = catEndMs(), g = new Float32Array(fc.n), days = S.days;
+  S.parents = recentCatalog(3, 5.5).concat(S.feed.filter((e) => e.t > end)).filter((e) => e.depth <= 100 && e.t < now);
+  for (const e of S.parents) {
+    const age = (now - e.t) / 864e5, I = ((age + days + RJ.c) ** (1 - RJ.p) - (age + RJ.c) ** (1 - RJ.p)) / (1 - RJ.p);
+    const n0 = 10 ** (RJ.a + RJ.b * e.mag) * I;                 // expected aftershocks of magnitude >= 0
+    if (n0 * 10 ** (-RJ.b * 5) < 1e-6) continue;
+    const sigma = Math.max(12, 0.4 * ruptureLength(e.mag)), cells = [], ws = []; let tot = 0;
+    fc.spread(e.lon, e.lat, Math.max(3 * sigma, 45), (c, d) => { const w = Math.exp(-0.5 * (d / sigma) ** 2) * fc.rowArea[Math.floor(c / fc.nlon)]; cells.push(c); ws.push(w); tot += w; });
+    if (!tot) { g[fc.cell(e.lon, e.lat)] += n0; continue; }
+    for (let k = 0; k < cells.length; k++) g[cells[k]] += n0 * ws[k] / tot;
+  }
+  const { sum, area } = fc.discSum(g, S.radius), cap = capArea(S.radius), k = 10 ** (-RJ.b * S.mag);
+  for (let i = 0; i < fc.n; i++) sum[i] = sum[i] / area[i] * Math.min(cap, area[i]) * k;
+  return sum;                                                   // expected M >= S.mag aftershocks within S.radius in S.days
+}
+
+// ---- the model itself, run in the browser --------------------------------------------
+let engine = null;
+const GK_L = (m) => 10 ** (0.1238 * m + 0.983), GK_T = (m) => (m >= 6.5 ? 10 ** (0.032 * m + 2.7389) : 10 ** (0.5409 * m - 0.547));
+/** Work out what the training code would have made of an earthquake: is it an independent mainshock, and how wide is its smoothing kernel. */
+function describeEvent(ev, pool) {
+  let main = true;
+  for (const o of pool) {
+    if (o === ev || o.mag < ev.mag || (o.mag === ev.mag && o.t >= ev.t)) continue;
+    if (Math.abs(o.t - ev.t) / 864e5 <= GK_T(o.mag) && dist(ev.lon, ev.lat, o.lon, o.lat) <= GK_L(o.mag)) { main = false; break; }
+  }
+  const ds = [];
+  for (let i = 0; i < cat.n; i++) {
+    if (!cat.main[i] || cat.dep[i] > 70 || cat.year[i] < T_START || Math.abs(cat.lat[i] - ev.lat) > 6) continue;
+    const d = dist(ev.lon, ev.lat, cat.lon[i], cat.lat[i]); if (d < 700) ds.push(d);
+  }
+  ds.sort((p, q) => p - q);
+  // 6th nearest catalogued M>=5 mainshock, rescaled to the denser M>=4.5 record the model was trained with
+  return { lon: ev.lon, lat: ev.lat, depth: ev.depth, mag: ev.mag, main, sigma: ds.length >= 6 ? 0.54 * ds[5] : 300 };
+}
+function applyEngine(events) {
+  const res = engine.apply(events);
+  for (let k = 0; k < res.cells.length; k++) fc.rate.model[res.cells[k]] = S.rate0[res.cells[k]] * res.ratio[k];
+  return res;
+}
+function engineChange() {
+  let n = 0, top = 1, at = -1;
+  for (const c of engine.changed) { const r = fc.rate.model[c] / S.rate0[c]; if (Math.abs(r - 1) > 0.05) n++; if (Math.abs(Math.log(r)) > Math.abs(Math.log(top))) { top = r; at = c; } }
+  return { n, top, at };
+}
+function ingestLive() {
+  if (!engine) return 0;
+  const end = catEndMs(), fresh = S.feed.filter((e) => e.t > end && !S.seen.has(e.id));
+  if (!fresh.length) return 0;
+  const pool = recentCatalog(3.5, 5).concat(S.feed);
+  fresh.forEach((e) => S.seen.add(e.id));
+  applyEngine(fresh.map((e) => describeEvent(e, pool)));
+  return fresh.length;
+}
+async function loadLiveModel() {
+  if (engine) return true;
+  const st = $("#eng-status"), btn = $("#eng-load");
+  btn.disabled = true;
+  try {
+    engine = await loadEngine("data/engine.bin.gz", (got) => { st.textContent = `Downloading the model… ${(got / 1e6).toFixed(1)} MB`; });
+    S.rate0 = fc.rate.model.slice();
+    st.textContent = "Checking it against the training code…";
+    await new Promise((r) => setTimeout(r, 30));
+    S.engTest = engine.selfTest();
+    ingestLive(); renderEngine(); updateForecast();
+    return true;
+  } catch (e) {
+    engine = null; btn.disabled = false;
+    st.textContent = "The model could not be loaded: " + e.message; return false;
+  }
+}
+function resetEngine() {
+  engine.reset(); fc.rate.model.set(S.rate0); S.seen.clear(); S.whatIf = null;
+  ingestLive(); renderEngine(); updateForecast();
+}
+function renderEngine() {
+  const st = $("#eng-status"); if (!engine) return;
+  const ch = engineChange(), t = S.engTest, since = new Date(catEndMs()).toISOString().slice(0, 10);
+  let where = "";
+  if (ch.at >= 0 && Math.abs(ch.top - 1) > 0.01) { const lo = -180 + (ch.at % fc.nlon + 0.5) * fc.d, la = -90 + (Math.floor(ch.at / fc.nlon) + 0.5) * fc.d; where = ` The largest change is ${fx(ch.top)} at ${fll(lo, la)} (${placeLabel(lo, la)}).`; }
+  st.innerHTML = `<b>Running on your device:</b> ${engine.trees} trees, ${engine.nf} inputs. Given the same inputs it reproduces the training code's output on ${t.n.toLocaleString()} sample cells to within ${t.exact.max < 1e-4 ? "0.01%" : (t.exact.max * 100).toFixed(2) + "%"}. Live updates are applied as relative changes to the published map. They start from inputs stored at reduced precision, whose rounding moves a cell's raw output by ${(t.stored.median * 100).toFixed(1)}% typically.<br>`
+    + `<b>${S.seen.size}</b> earthquake${S.seen.size === 1 ? "" : "s"} recorded since ${since} ${S.seen.size === 1 ? "has" : "have"} been added to its inputs, changing the forecast by more than 5% in <b>${ch.n.toLocaleString()}</b> cells.${where}`
+    + (S.whatIf ? ` A what-if earthquake is also included.` : "");
+  $("#eng-load").hidden = true; $("#eng-reset").hidden = !S.whatIf;
+}
+async function whatIf() {
+  const s = S.scen; if (s.lon == null) return;
+  const btn = $("#r-whatif"); if (btn) { btn.disabled = true; btn.textContent = engine ? "Recomputing…" : "Loading the model…"; }
+  if (!(await loadLiveModel())) { if (btn) { btn.disabled = false; btn.textContent = "Could not load the model. Try again"; } return; }
+  const before = prob(fc.pointRate("model", s.lon, s.lat, S.mag, S.radius), S.years);
+  const ev = { lon: s.lon, lat: s.lat, depth: s.depth, mag: s.mag, t: Date.now() };
+  const res = applyEngine([describeEvent(ev, recentCatalog(3.5, 5).concat(S.feed))]);
+  let n = 0; for (let k = 0; k < res.cells.length; k++) if (Math.abs(fc.rate.model[res.cells[k]] / S.rate0[res.cells[k]] - 1) > 0.05) n++;
+  S.whatIf = { lon: s.lon, lat: s.lat, mag: s.mag, before, after: prob(fc.pointRate("model", s.lon, s.lat, S.mag, S.radius), S.years), n, q: `M ≥ ${S.mag.toFixed(1)} within ${S.radius} km in ${S.years} yr` };
+  renderEngine(); updateForecast(); renderScenario();
+}
+
+// ---- questions --------------------------------------------------------------------
+const lm = new LanguageModel(); let lmReady = false, FIND = null;
+const STOP = new Set(("a an the of in on at or and to for if it is be do does are was will would can could than any this that with under over near about around what which where when why how who me my i im we you your "
+  + "most nice reading bath mobile split male bar bay best big deep hit hits same may march august van sale moss hull orange union enterprise university center centre liberty independence paradise surprise normal "
+  + "tell show list top risk risky chance odds near next year years week weeks day days month months safe safer compare versus vs people city cities town towns place places earthquake earthquakes quake quakes magnitude mag "
+  + "bigger big large larger strong stronger happen happens right now long term short one likely lifetime give per many much worst case live living home house here there today tomorrow soon aftershock aftershocks "
+  + "danger dangerous worry scenario simulate shaking damage struck strike strikes recent latest country countries world global rank ranking highest lowest probability forecast km deep depth within").split(" "));
+function buildFinder() {
+  const fold = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const byName = new Map(); for (const c of cities) { const k = fold(c.name); if (!byName.has(k)) byName.set(k, c); }
+  const countries = new Map(); let dn = null;
+  try { dn = new Intl.DisplayNames(["en"], { type: "region" }); } catch (e) { /* older browser */ }
+  for (const cc of new Set(cities.map((c) => c.cc))) { try { const n = dn && dn.of(cc); if (n && n !== cc) countries.set(fold(n), cc); } catch (e) { /* skip */ } }
+  const alias = { usa: "US", "united states": "US", america: "US", uk: "GB", britain: "GB", england: "GB", turkey: "TR", turkiye: "TR", russia: "RU", iran: "IR", "south korea": "KR", korea: "KR", "new zealand": "NZ",
+    chilean: "CL", japanese: "JP", turkish: "TR", indonesian: "ID", mexican: "MX", italian: "IT", greek: "GR", iranian: "IR", peruvian: "PE", indian: "IN", chinese: "CN", american: "US", nepali: "NP", nepalese: "NP",
+    filipino: "PH", philippine: "PH", pakistani: "PK", colombian: "CO", ecuadorian: "EC", taiwanese: "TW" };
+  for (const k in alias) countries.set(k, alias[k]);
+  const grams = (text) => {
+    const w = text.match(/[\p{L}][\p{L}'.-]*/gu) || [], out = [];
+    for (let i = 0; i < w.length; i++) for (let n = Math.min(4, w.length - i); n >= 1; n--) out.push({ i, n, raw: w.slice(i, i + n).join(" ").replace(/[.?!,]+$/, "") });
+    return out;
+  };
+  FIND = {
+    places(text) {
+      const used = [], res = [];
+      for (const g of grams(text)) {
+        if (used.some((u) => g.i < u.i + u.n && u.i < g.i + g.n)) continue;
+        const key = fold(g.raw), c = byName.get(key); if (!c) continue;
+        if (g.n === 1) { if (STOP.has(key)) continue; if (c.pop < (/^\p{Lu}/u.test(g.raw) ? 30000 : 150000)) continue; }
+        used.push(g); res.push(c); if (res.length === 2) break;
+      }
+      return res;
+    },
+    country(text) { for (const g of grams(text)) { const cc = countries.get(fold(g.raw)); if (cc) return cc; } return null; },
+    countryName(cc) { try { return dn.of(cc); } catch (e) { return cc; } },
+  };
+}
+const snap = (v, opts) => opts.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+const press = (id, v) => $$(id + " button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === v));
+function syncControls() {
+  $("#f-mag").value = S.mag; $("#f-mag-o").textContent = S.mag.toFixed(1);
+  press("#f-rad", S.radius); press("#f-hor", S.years); press("#f-days", S.days); $("#f-layer").value = S.layer;
+}
+// A question starts from the same defaults every time, so an answer never depends on what was asked before.
+const ASK_DEFAULTS = { magnitude: 6, years: 30, radius_km: 100, days: 30 };
+function setQuestion(o) {
+  const q = { ...ASK_DEFAULTS, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) };
+  S.mag = Math.max(5, Math.min(8.5, Math.round(q.magnitude * 10) / 10));
+  S.years = snap(q.years, [1, 5, 10, 30, 50]); S.radius = snap(q.radius_km, [50, 100, 200, 300]); S.days = snap(q.days, DAY_OPTS);
+  syncControls();
+}
+const cname = (c) => `${c.name}, ${c.cc}`;
+function answerCard(text, body, understood, via) {
+  return `<section class="answer"><h2>Answer</h2><p class="q">${esc(text)}</p>${body}<p class="note">Understood as: ${esc(understood)} (${via}). Every number comes from the forecast calculators on this page.</p></section>`;
+}
+const showAnswerOnly = () => { $("#report").innerHTML = S.answer; showSheet("right"); };
+
+async function ask(text) {
+  text = text.trim(); if (!text) return;
+  if (!FIND) buildFinder();
+  let intent = null, via = "built-in parser";
+  if (lmReady) {
+    try {
+      const got = sanitizeIntent(await lm.toIntent(text), FIND), rules = parseQuestion(text, FIND);
+      if (got && got.tool !== "none") {
+        // The language model may choose the calculator and resolve a place the parser could not find.
+        // It may not supply numbers: those come from the question itself (or the documented defaults).
+        for (const k of ["magnitude", "years", "days", "radius_km", "depth_km"]) { delete got[k]; if (rules[k] != null) got[k] = rules[k]; }
+        const named = (c) => c && text.toLowerCase().includes(c.name.toLowerCase());
+        if (rules.place && !named(got.place)) got.place = rules.place;
+        if (rules.place_b && !named(got.place_b)) got.place_b = rules.place_b;
+        if (!(["forecast", "short_term", "scenario"].includes(got.tool) && !got.place) && !(got.tool === "compare" && !(got.place && got.place_b))) { intent = got; via = "language model"; }
+      }
+    } catch (e) { /* fall back to the parser */ }
+  }
+  if (!intent) intent = parseQuestion(text, FIND);
+  runIntent(intent, text, via);
+}
+
+function runIntent(it, text, via) {
+  const a = it.place, card = (body, u) => { S.answer = answerCard(text, body, u, via); };
+  S.answer = null;
+  if (it.tool === "forecast" || it.tool === "short_term") {
+    const now = it.tool === "short_term";
+    S.layer = now ? "now" : "model"; if (now && it.days == null) it.days = 30;
+    setQuestion(it); if (S.tab !== "forecast") setTab("forecast"); updateForecast();
+    const q = `M ≥ ${S.mag.toFixed(1)} within ${S.radius} km of ${cname(a)}`;
+    if (now) {
+      const i = fc.cell(a.lon, a.lat), bg = S.field[i] * S.days / 365.25, tot = bg + S.stR[i];
+      const near = S.parents.filter((e) => dist(a.lon, a.lat, e.lon, e.lat) < 300).sort((p, r) => r.mag - p.mag)[0];
+      card(`<div class="big">${pct(1 - Math.exp(-tot))}<small>in the next ${S.days} day${S.days > 1 ? "s" : ""}</small></div>
+        <p>Chance of at least one ${q}. ${tot > bg * 1.5 ? `That is <b>${fx(tot / bg)}</b> the usual level for this place` + (near ? `, mainly because of the M${near.mag.toFixed(1)} on ${new Date(near.t).toISOString().slice(0, 10)}, ${fkm(dist(a.lon, a.lat, near.lon, near.lat))} away.` : ".") : "No recent large earthquake nearby is raising the odds above the usual level."}</p>`,
+        `short-term outlook · ${q} · ${S.days} days`);
+    } else {
+      const rate = fc.pointRate("model", a.lon, a.lat, S.mag, S.radius);
+      card(`<div class="big">${pct(prob(rate, S.years))}<small>in ${S.years} year${S.years > 1 ? "s" : ""}</small></div>
+        <p>Chance of at least one ${q}. On average that is one such earthquake every ${fyears(1 / rate)}.</p>`,
+        `forecast · ${q} · ${S.years} yr`);
+    }
+    inspect(a.lon, a.lat);
+  } else if (it.tool === "rank") {
+    const people = it.by === "people";
+    S.layer = people ? "risk" : "model"; setQuestion(it); if (S.tab !== "forecast") setTab("forecast"); updateForecast();
+    const rows = [];
+    for (const c of cities) {
+      if (it.country ? c.cc !== it.country || c.pop < 100000 : c.pop < 1e6) continue;
+      const i = fc.cell(c.lon, c.lat), p = prob(S.field[i], S.years);
+      rows.push([people ? p * S.popR[i] : p, c, p]);
+    }
+    rows.sort((x, y) => y[0] - x[0] || y[1].pop - x[1].pop);
+    const top = []; for (const r of rows) { if (top.length >= 8) break; if (!top.some((t) => dist(t[1].lon, t[1].lat, r[1].lon, r[1].lat) < 60)) top.push(r); }
+    const where = it.country ? FIND.countryName(it.country) : "the world", q = `M ≥ ${S.mag.toFixed(1)} within ${S.radius} km in ${S.years} yr`;
+    card(top.length ? `<p>Cities in ${esc(where)} ${it.country ? "above 100,000 people" : "above 1 million people"}, ranked by ${people ? "people at risk" : "chance"} of ${q}.</p>
+      <table><thead><tr><th>City</th><th class="n">Chance</th><th class="n">${people ? "People" : "Pop."}</th></tr></thead><tbody>${top.map(([v, c, p]) => `<tr class="pick" data-lon="${c.lon}" data-lat="${c.lat}"><td>${esc(c.name)}</td><td class="n">${pct(p)}</td><td class="n">${fpop(people ? Math.round(v) : c.pop)}</td></tr>`).join("")}</tbody></table>`
+      : `<p>No city of that size is listed for ${esc(where)}.</p>`, `ranking · ${where} · by ${people ? "people at risk" : "chance"} · ${q}`);
+    showAnswerOnly(); if (top[0]) globe.flyTo(top[0][1].lon, top[0][1].lat, 2.3);
+  } else if (it.tool === "scenario") {
+    const mag = Math.max(5, Math.min(9.2, it.magnitude ?? 7)), depth = it.depth_km ?? 15;
+    setTab("scenario"); setScenario(a.lon, a.lat, { mag, depth });
+    const sm = S.scenSummary;
+    card(`<div class="big">${sm.roman}<small>estimated peak intensity (${sm.label})</small></div>
+      <p>A magnitude ${S.scen.mag.toFixed(1)} earthquake ${S.scen.depth} km under ${esc(cname(a))} would put about <b>${sm.strong ? fpop(sm.strong) : "no listed"}</b> city residents in very strong shaking or worse. Details are below.</p>`,
+      `scenario · M ${S.scen.mag.toFixed(1)} · ${S.scen.depth} km deep · ${cname(a)}`);
+    renderScenario();
+  } else if (it.tool === "compare") {
+    const b = it.place_b; S.layer = "model"; setQuestion(it); if (S.tab !== "forecast") setTab("forecast"); updateForecast();
+    const row = (c) => { const p = prob(fc.pointRate("model", c.lon, c.lat, S.mag, S.radius), S.years); return [c, p, S.popR[fc.cell(c.lon, c.lat)]]; };
+    const ra = row(a), rb = row(b), hi = ra[1] >= rb[1] ? ra : rb, lo = hi === ra ? rb : ra, q = `M ≥ ${S.mag.toFixed(1)} within ${S.radius} km in ${S.years} yr`;
+    card(`<p><b>${esc(hi[0].name)}</b> has the higher chance of ${q}${lo[1] > 0.0005 ? `, about ${fx(hi[1] / lo[1])} that of ${esc(lo[0].name)}` : ""}.</p>
+      <table><thead><tr><th>City</th><th class="n">Chance</th><th class="n">Residents nearby</th></tr></thead><tbody>${[ra, rb].map(([c, p, pop]) => `<tr class="pick" data-lon="${c.lon}" data-lat="${c.lat}"><td>${esc(cname(c))}</td><td class="n">${pct(p)}</td><td class="n">${fpop(Math.round(pop))}</td></tr>`).join("")}</tbody></table>`,
+      `comparison · ${cname(a)} and ${cname(b)} · ${q}`);
+    inspect(hi[0].lon, hi[0].lat);
+  } else if (it.tool === "recent") {
+    const pool = a ? S.live.filter((e) => dist(a.lon, a.lat, e.lon, e.lat) < 500) : S.live, top = [...pool].sort((x, y) => y.mag - x.mag).slice(0, 6);
+    card(top.length ? `<p>${a ? `Within 500 km of ${esc(cname(a))}` : "Worldwide"}, the USGS recorded <b>${pool.length}</b> earthquake${pool.length === 1 ? "" : "s"} of M ≥ 4.5 in the past 7 days. The largest:</p>
+      <table><tbody>${top.map((e) => `<tr class="pick" data-live="${S.live.indexOf(e)}"><td class="m">M${e.mag.toFixed(1)}</td><td>${esc(e.place)}<br><span class="note">${liveAge(e)} · ${Math.round(e.depth)} km deep</span></td></tr>`).join("")}</tbody></table>`
+      : `<p>${S.live.length ? `No M ≥ 4.5 earthquake was recorded within 500 km of ${esc(cname(a))} in the past 7 days.` : "The live feed is not available right now."}</p>`,
+      `recent earthquakes${a ? " · near " + cname(a) : ""}`);
+    showAnswerOnly();
+  } else if (it.tool === "explain") {
+    const [h, p] = EXPLAIN[it.topic];
+    card(`<h3>${h}</h3><p>${p}</p>`, "explanation · " + it.topic); showAnswerOnly();
+  } else {
+    card(`<p>I couldn't match that to a calculation. I can work out the chance of an earthquake near a city, rank cities, compare two places, run a shaking scenario, or list recent earthquakes. Try one of these:</p>
+      <div class="chips">${["Chance of a magnitude 7 near Tokyo in 30 years?", "Which cities in Chile are most at risk?", "What if a magnitude 7.5 hit Istanbul?", "Is Lima or Santiago riskier?"].map((x) => `<button data-ask="${x}">${x}</button>`).join("")}</div>`, "nothing I can calculate");
+    showAnswerOnly();
+  }
+}
+async function loadLanguageModel() {
+  const st = $("#lm-status"), btn = $("#lm-load"); btn.disabled = true; st.textContent = "Checking this device…";
+  try {
+    await lm.load((p) => { st.textContent = `Downloading and preparing the language model… ${Math.round(p * 100)}%`; });
+    lmReady = true; btn.hidden = true;
+    st.innerHTML = `<b>Language model ready:</b> ${LLM.name}, running on your device. Questions typed in the search box now go through it first.`;
+  } catch (e) { st.textContent = (e.message || "The language model could not be started.") + " Questions still work with the built-in parser."; btn.disabled = false; }
+}
+
 // ---- live feed --------------------------------------------------------------------
 const liveSize = (ev) => 10 + (ev.mag - 4.5) * 9;
 const liveAge = (ev) => ev.age < 1 ? Math.round(ev.age * 24) + " h ago" : ev.age.toFixed(1) + " days ago";
@@ -569,16 +865,19 @@ function openLive(ev) {
 async function loadLive() {
   const st = $("#status"), tb = $("#s-live tbody");
   try {
-    const r = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson", { cache: "no-store" });
+    const r = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson", { cache: "no-store" });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json(), now = Date.now();
-    S.live = j.features.filter((f) => f.geometry).map((f) => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2], mag: f.properties.mag, place: f.properties.place || "", t: f.properties.time, age: (now - f.properties.time) / 864e5 }))
+    S.feed = j.features.filter((f) => f.geometry && f.properties.mag != null).map((f) => ({ id: f.id, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2] || 10, mag: f.properties.mag, place: f.properties.place || "", t: f.properties.time, age: (now - f.properties.time) / 864e5 }))
       .sort((a, b) => b.t - a.t);
+    S.live = S.feed.filter((e) => e.age <= 7);
     drawLive();
     st.classList.add("on"); st.querySelector("span").textContent = `Live: ${S.live.length} earthquakes M ≥ 4.5 in the past 7 days (USGS)`;
     const big = [...S.live].sort((a, b) => b.mag - a.mag).slice(0, 10);
     tb.innerHTML = big.map((e) => `<tr class="pick" data-live="${S.live.indexOf(e)}"><td class="m">M${e.mag.toFixed(1)}</td><td>${esc(e.place)}<br><span class="note">${liveAge(e)} · ${Math.round(e.depth)} km deep</span></td></tr>`).join("")
       || `<tr><td class="note">No M ≥ 4.5 earthquake in the past week.</td></tr>`;
+    if (ingestLive()) renderEngine();
+    updateForecast();                                            // the short-term outlook depends on the feed
   } catch (e) {
     st.querySelector("span").textContent = "Live feed unavailable. Showing the stored catalog only.";
     tb.innerHTML = `<tr><td class="note">The USGS live feed could not be reached from this network. Pick a historical event below or click the globe.</td></tr>`;
@@ -610,6 +909,17 @@ function buildModelTab() {
       <p>A machine-learned map of how often earthquakes start in each half-degree cell of the Earth. It learns from <b>${c.n_total.toLocaleString()}</b> catalogued earthquakes (${Math.round(c.start)}–${Math.floor(c.end)}) and from mapped active faults, their slip rates, and the position and speed of plate boundaries.</p>
       <p class="note">Gradient-boosted trees with a Poisson objective, averaged over ${m.seeds || 1} runs, predict the yearly number of shallow (≤ 70 km), independent M ≥ 5 earthquakes per cell from ${m.features.length} inputs. They are trained on ${m.train_cutoffs.length} past ten-year periods, and every design choice was made on the 2006–2016 decade before the test below was run once. Inputs for a forecast use only data from before the forecast starts. Larger magnitudes follow a tapered Gutenberg–Richter law with a local b-value.</p>
     </section>
+    <section><h2>Run the model on your device</h2>
+      <p class="note">The map you see was computed ahead of time. You can also load the trained model itself (about ${ENGINE_MB} MB). Your browser then recomputes the forecast as new earthquakes arrive on the live feed, and for what-if earthquakes in the Scenario tab. Nothing is sent anywhere.</p>
+      <div class="btns"><button class="btn primary" id="eng-load">Load the live model</button><button class="btn" id="eng-reset" hidden>Remove what-if earthquakes</button></div>
+      <p class="note" id="eng-status"></p>
+    </section>
+    <section><h2>Ask in your own words</h2>
+      <p class="note">Type a question in the search box, such as “chance of a magnitude 7 near Tokyo in 30 years”. A built-in parser understands common phrasings and works on any device.</p>
+      <p class="note">For looser wording you can add an open-source language model: ${LLM.name}, ${LLM.size}, downloaded from Hugging Face and run on your own graphics processor. It needs a desktop browser with WebGPU. It only decides which calculator to run. It never writes a number.</p>
+      <div class="btns"><button class="btn" id="lm-load">Download the language model</button></div>
+      <p class="note" id="lm-status"></p>
+    </section>
     <section><h2>Tested on earthquakes it had never seen</h2>
       <p class="note">Trained on data to ${t.window[0]}, then scored against the ${Math.round(t.n_obs).toLocaleString()} mainshocks of ${t.window[0]}–${t.window[1]}. It predicted <b>${Math.round(t.n_pred).toLocaleString()}</b>. The reference is a well-tuned smoothed-seismicity map that knows nothing about faults.</p>
       <table><thead><tr><th>Test set</th><th class="n">Events</th><th class="n">Gain vs ref.</th></tr></thead><tbody>
@@ -638,7 +948,7 @@ function buildModelTab() {
       <p class="callout">It forecasts long-term average rates. It does not predict individual earthquakes, and no method can.</p>
       <p class="callout">${Math.round(c.end - c.start)} years of records is short. Faults that rupture every few centuries can look quiet, and the map will be too low there.</p>
       <p class="callout">Rates for M ≥ 7 are extrapolated from smaller earthquakes. Treat them as uncertain by a factor of two or more.</p>
-      <p class="callout">Aftershocks are removed before training, so a region with a recent large event has a higher short-term chance than shown. Use the Scenario tab for that.</p>
+      <p class="callout">Aftershocks are removed before training, so the long-term map does not show the raised chance after a recent large event. The “Right now” map layer adds that back, using a generic aftershock model.</p>
       <p class="callout">Shaking, damage and tsunami are separate questions. This is a research and teaching tool and is not a substitute for official hazard models.</p>
     </section>
     <section><h2>Reading the map</h2>
@@ -681,6 +991,7 @@ function hover(ll, e) {
 function setTab(t) {
   S.tab = t;
   $$("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === t));
+  S.answer = null;
   for (const k of ["forecast", "catalog", "scenario", "interior", "model"]) $("#tab-" + k).hidden = k !== t;
   const inside = t === "interior";
   const want = { hazard: t !== "catalog" && !inside, quakes: t === "catalog", volcanoes: inside || (S.showVolc && !S.volcAuto) };
@@ -729,6 +1040,11 @@ function bindUI() {
       else inspect(lon, lat);
       return;
     }
+    const chip = e.target.closest("[data-ask]"); if (chip) { ask(chip.dataset.ask); return; }
+    if (e.target.id === "eng-load") { loadLiveModel(); return; }
+    if (e.target.id === "eng-reset" || e.target.id === "r-whatif-reset") { resetEngine(); if (S.tab === "scenario") renderScenario(); return; }
+    if (e.target.id === "r-whatif") { whatIf(); return; }
+    if (e.target.id === "lm-load") { loadLanguageModel(); return; }
     if (e.target.id === "r-scen") { setTab("scenario"); setScenario(S.point[0], S.point[1]); }
     else if (e.target.id === "r-fore") { setTab("forecast"); inspect(S.scen.lon, S.scen.lat); }
     else if (e.target.id === "r-json") download("seismosphere_location_report.json", JSON.stringify(S.report, null, 2), "application/json");
@@ -739,7 +1055,7 @@ function bindUI() {
   let timer; const later = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 90); };
   $("#f-mag").addEventListener("input", (e) => { S.mag = +e.target.value; $("#f-mag-o").textContent = S.mag.toFixed(1); later(updateForecast); });
   const seg = (id, key) => $(id).addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; S[key] = +b.dataset.v; $$(id + " button").forEach((x) => x.setAttribute("aria-pressed", x === b)); updateForecast(); });
-  seg("#f-rad", "radius"); seg("#f-hor", "years");
+  seg("#f-rad", "radius"); seg("#f-hor", "years"); seg("#f-days", "days");
   $("#f-layer").addEventListener("change", (e) => { S.layer = e.target.value; updateForecast(); });
   $("#f-op").addEventListener("input", (e) => { S.opacity = +e.target.value; $("#f-op-o").textContent = Math.round(S.opacity * 100) + "%"; globe.setHazardOpacity(S.opacity); });
   $("#x-csv").addEventListener("click", () => exportGrid("csv")); $("#x-geo").addEventListener("click", () => exportGrid("geo"));
@@ -758,18 +1074,25 @@ function bindUI() {
 
   // city search
   const q = $("#q"), list = $("#qlist"); let found = [];
+  const isQuestion = (s) => /\?/.test(s) || s.trim().split(/\s+/).length >= 3 || /\b(chance|risk|what|which|how|why|compare|scenario|aftershock|recent|latest|magnitude|m\d)\b/i.test(s);
   const show = () => {
     const s = q.value.trim().toLowerCase();
     if (s.length < 2) { list.hidden = true; return; }
     found = []; const rest = [];
     for (const ct of cities) { const n = ct.name.toLowerCase(); if (n.startsWith(s)) { found.push(ct); if (found.length >= 8) break; } else if (rest.length < 8 && n.includes(s)) rest.push(ct); }
     found = found.concat(rest).slice(0, 8);
-    list.innerHTML = found.map((ct, i) => `<li data-i="${i}"${i ? "" : ' class="on"'}><span>${esc(ct.name)}, ${ct.cc}</span><i>${fpop(ct.pop)}</i></li>`).join("") || `<li class="note">No city found</li>`;
+    const askRow = isQuestion(q.value) ? `<li class="ask" data-ask-row="1"><span>Ask: ${esc(q.value.trim())}</span><i>Enter</i></li>` : "";
+    list.innerHTML = askRow + (found.map((ct, i) => `<li data-i="${i}"${i || askRow ? "" : ' class="on"'}><span>${esc(ct.name)}, ${ct.cc}</span><i>${fpop(ct.pop)}</i></li>`).join("") || (askRow ? "" : `<li class="note">No city found. Type a question and press Enter.</li>`));
     list.hidden = false;
   };
-  const go = (ct) => { if (!ct) return; q.value = ct.name; list.hidden = true; q.blur(); document.body.classList.remove("search-open"); S.tab === "scenario" ? setScenario(ct.lon, ct.lat) : inspect(ct.lon, ct.lat); };
+  const done = () => { list.hidden = true; q.blur(); document.body.classList.remove("search-open"); };
+  const go = (ct) => { if (!ct) return; q.value = ct.name; done(); S.answer = null; S.tab === "scenario" ? setScenario(ct.lon, ct.lat) : inspect(ct.lon, ct.lat); };
+  const submit = () => { const s = q.value.trim(); if (!s) return; if (isQuestion(s) || !found.length) { done(); ask(s); } else go(found[0]); };
   q.addEventListener("input", show);
-  q.addEventListener("keydown", (e) => { if (e.key === "Enter") go(found[0]); else if (e.key === "Escape") list.hidden = true; });
-  list.addEventListener("pointerdown", (e) => { const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); go(found[+li.dataset.i]); } });
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); else if (e.key === "Escape") list.hidden = true; });
+  list.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("li[data-ask-row]")) { e.preventDefault(); const s = q.value; done(); ask(s); return; }
+    const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); go(found[+li.dataset.i]); }
+  });
   q.addEventListener("blur", () => setTimeout(() => { list.hidden = true; }, 150));
 }
