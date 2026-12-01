@@ -36,7 +36,7 @@ const S = {
   tab: "forecast", mag: 6, radius: 100, years: 30, layer: "model", opacity: 0.85,
   cat: { minMag: 5.5, y0: 1973, y1: 2027, maxDep: 700, mainOnly: false, color: "depth" },
   scen: { mag: 7, depth: 15, lon: null, lat: null, label: "", ageDays: 0 },
-  point: null, field: null, playing: null, live: [], showLive: true,
+  point: null, field: null, playing: null, live: [], showLive: true, sheet: "half",
 };
 let globe, fc, cat, places, cities, faults, faultMeta, plates, plateMeta, model;
 
@@ -65,8 +65,7 @@ async function init() {
   globe.setLabels(cities);
   globe.hazard.visible = true;
   colorQuakes(); applyCatalog(); updateForecast();
-  buildModelTab(); buildBigList(); bindUI(); layout();
-  window.addEventListener("resize", layout);
+  buildModelTab(); buildBigList(); bindUI(); bindSheet();
   globe.on("click", ([lon, lat], e) => {
     const ev = liveAt(e);
     if (ev) openLive(ev); else if (S.tab === "scenario") setScenario(lon, lat); else inspect(lon, lat);
@@ -77,9 +76,76 @@ async function init() {
   window.seismosphere = window.feura = { S, globe, fc, inspect, setScenario, setTab };   // handy in the console
 }
 
+// ---- narrow-screen sheet ---------------------------------------------------------
+const isNarrow = () => window.innerWidth <= 1080;
+const HEAD = 58;
+function sheetHeights() {
+  const h = window.innerHeight, top = $("header").offsetHeight + 6;
+  return { peek: HEAD, half: Math.round(Math.max(HEAD + 120, Math.min(h * 0.46, h - top - 140))), full: h - top };
+}
+function setSheet(size) {
+  S.sheet = size; document.body.dataset.size = size;
+  document.documentElement.style.setProperty("--sheet", sheetHeights()[size] + "px");
+  $("#sheettoggle").setAttribute("aria-expanded", size !== "peek");
+  if (size === "full") setLayersOpen(false);
+  layout();
+}
+function setLayersOpen(on) { document.body.classList.toggle("layers-open", on); $("#layerbtn").setAttribute("aria-expanded", on); }
 function layout() {
-  const narrow = window.innerWidth <= 1080;
-  globe.setOffset(0, narrow && !document.body.classList.contains("min") ? -window.innerHeight * 0.2 : 0);
+  if (!isNarrow()) { globe.setOffset(0, 0); return; }
+  const hs = sheetHeights(), cover = S.sheet === "peek" ? hs.peek : hs.half;      // keep the globe centred in the visible area
+  globe.setOffset(0, -(cover - $("header").offsetHeight) / 2);
+}
+function showSheet(which) {
+  document.body.dataset.sheet = which;
+  $$("#sheethead button[data-sheet]").forEach((b) => b.setAttribute("aria-selected", b.dataset.sheet === which));
+  if (S.sheet === "peek") setSheet("half"); else layout();
+  const sc = $(which === "left" ? "#left .scroll:not([hidden])" : "#report"); if (sc && which === "right") sc.scrollTop = 0;
+}
+function bindSheet() {
+  const head = $("#sheethead"), root = document.documentElement;
+  let drag = null;
+  const tap = (el) => {
+    const tabBtn = el && el.closest("button[data-sheet]");
+    if (tabBtn) { if (document.body.dataset.sheet === tabBtn.dataset.sheet && S.sheet !== "peek") return; showSheet(tabBtn.dataset.sheet); }
+    else setSheet(S.sheet === "peek" ? "half" : "peek");
+  };
+  head.addEventListener("pointerdown", (e) => {
+    drag = { y: e.clientY, h: sheetHeights()[S.sheet], moved: 0, el: e.target, id: e.pointerId };
+    head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = drag.y - e.clientY; drag.moved = Math.max(drag.moved, Math.abs(dy));
+    if (drag.moved < 6) return;
+    document.body.classList.add("dragging");
+    const hs = sheetHeights(); drag.cur = Math.max(hs.peek, Math.min(hs.full, drag.h + dy));
+    root.style.setProperty("--sheet", drag.cur + "px");
+    document.body.dataset.size = drag.cur <= hs.peek + 24 ? "peek" : "half";
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null; document.body.classList.remove("dragging");
+    if (d.moved < 6 || d.cur == null) { if (e.type === "pointerup") tap(d.el); else setSheet(S.sheet); return; }
+    const hs = sheetHeights(), up = d.cur > d.h;
+    // snap to the nearest stop, biased in the direction of the drag
+    const order = ["peek", "half", "full"], near = order.reduce((a, b) => Math.abs(hs[a] - d.cur) < Math.abs(hs[b] - d.cur) ? a : b);
+    let pick = near;
+    if (near === S.sheet && Math.abs(d.cur - d.h) > 40) pick = order[Math.max(0, Math.min(2, order.indexOf(S.sheet) + (up ? 1 : -1)))];
+    setSheet(pick);
+  };
+  head.addEventListener("pointerup", end); head.addEventListener("pointercancel", end);
+  // keyboard activation (pointer taps are handled above)
+  head.addEventListener("click", (e) => { if (e.detail === 0) tap(e.target); });
+  $("#layerbtn").addEventListener("click", () => setLayersOpen(!document.body.classList.contains("layers-open")));
+  $("#searchbtn").addEventListener("click", () => {
+    const on = !document.body.classList.contains("search-open");
+    document.body.classList.toggle("search-open", on); $("#searchbtn").setAttribute("aria-expanded", on);
+    if (on) $("#q").focus();
+  });
+  $("#globe").addEventListener("pointerdown", () => { setLayersOpen(false); document.body.classList.remove("search-open"); });
+  window.addEventListener("resize", () => setSheet(S.sheet));
+  setSheet(S.sheet);
 }
 
 // ---- forecast layer -----------------------------------------------------------
@@ -495,11 +561,6 @@ function setTab(t) {
   else if (S.scen.lon != null) renderScenario();
   showSheet("left");
 }
-function showSheet(which) {
-  document.body.classList.remove("min"); document.body.dataset.sheet = which;
-  $$("#sheetbar button, .sheetbar button").forEach((b) => b.setAttribute("aria-selected", b.dataset.sheet === which));
-  layout();
-}
 function download(name, text, type) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -525,15 +586,7 @@ function exportGrid(kind) {
 }
 
 function bindUI() {
-  // duplicate the sheet switcher into the report panel for narrow screens
-  const sb = $("#sheetbar").cloneNode(true); sb.removeAttribute("id"); sb.className = "sheetbar"; sb.style.cssText = ""; $("#right").prepend(sb);
-  const st = document.createElement("style"); st.textContent = ".sheetbar{display:none}@media (max-width:1080px){.sheetbar{display:flex;flex:none;border-bottom:1px solid var(--line)}.sheetbar button{flex:1;border:0;background:none;padding:11px 6px;color:var(--dim);font:600 12px var(--cond);letter-spacing:.1em;text-transform:uppercase;cursor:pointer}.sheetbar button[aria-selected=true]{color:var(--fg);box-shadow:inset 0 -2px var(--accent)}}"; document.head.appendChild(st);
   document.addEventListener("click", (e) => {
-    const sh = e.target.closest("[data-sheet]");
-    if (sh && sh.tagName === "BUTTON") {
-      if (sh.dataset.sheet === "min") { document.body.classList.toggle("min"); layout(); } else showSheet(sh.dataset.sheet);
-      return;
-    }
     const row = e.target.closest("tr.pick");
     if (row) {
       if (row.dataset.live != null) { openLive(S.live[+row.dataset.live]); return; }
@@ -581,7 +634,7 @@ function bindUI() {
     list.innerHTML = found.map((ct, i) => `<li data-i="${i}"${i ? "" : ' class="on"'}><span>${esc(ct.name)}, ${ct.cc}</span><i>${fpop(ct.pop)}</i></li>`).join("") || `<li class="note">No city found</li>`;
     list.hidden = false;
   };
-  const go = (ct) => { if (!ct) return; q.value = ct.name; list.hidden = true; q.blur(); S.tab === "scenario" ? setScenario(ct.lon, ct.lat) : inspect(ct.lon, ct.lat); };
+  const go = (ct) => { if (!ct) return; q.value = ct.name; list.hidden = true; q.blur(); document.body.classList.remove("search-open"); S.tab === "scenario" ? setScenario(ct.lon, ct.lat) : inspect(ct.lon, ct.lat); };
   q.addEventListener("input", show);
   q.addEventListener("keydown", (e) => { if (e.key === "Enter") go(found[0]); else if (e.key === "Escape") list.hidden = true; });
   list.addEventListener("pointerdown", (e) => { const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); go(found[+li.dataset.i]); } });

@@ -137,31 +137,74 @@ tr.pick:hover td { background: var(--raise); }
 #loading img { margin: 0 auto; }
 #loading b { font: 600 24px var(--sans); letter-spacing: -.01em; }
 #loading span { color: var(--dim); font: 12px var(--mono); }
-#sheetbar { display: none; }
 
+#sheethead, #searchbtn, #layerbtn { display: none; }
+#dockrow { display: contents; }
+
+/* Narrow screens: one collapsible bottom sheet (peek / half / full), layers and search tucked behind buttons. */
 @media (max-width: 1080px) {
-  .brand small, #status { display: none; }
-  .brand span { display: none; }
-  header { gap: 8px; flex-wrap: wrap; height: auto; padding-top: 8px; padding-bottom: 14px; }
-  .search { order: 3; width: 100%; margin: 0; }
-  nav { margin-left: auto; }
-  nav button { padding: 5px 9px; }
-  .panel { top: auto; left: 0 !important; right: 0 !important; bottom: 0; width: auto !important; height: 46%; border-radius: 14px 14px 0 0; border-width: 1px 0 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px); }
-  body.min .panel { height: 44px; }
+  :root { --top: 54px; --sheet: 46vh; --head: 58px; }
+  .brand small, .brand span, #status { display: none; }
+  header { gap: 8px; }
+  nav { flex: 1; min-width: 0; }
+  nav button { flex: 1; padding: 9px 4px; font-size: 13.5px; }
+  #searchbtn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; }
+  #searchbtn svg { width: 18px; height: 18px; }
+  .search { display: none; position: absolute; top: 100%; left: max(14px, env(safe-area-inset-left, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); width: auto; margin: 0; }
+  body.search-open .search { display: block; }
+  .search input { padding: 11px 12px; font-size: 16px; }
+  .search li { padding: 10px; }
+
+  .panel { top: auto; left: 0 !important; right: 0 !important; bottom: 0; width: auto !important; height: var(--sheet); max-height: calc(100% - var(--top) - 6px);
+    border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding-top: var(--head); padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--panel-solid); backdrop-filter: none; transition: height .24s cubic-bezier(.2, .8, .2, 1); }
   body[data-sheet="left"] #right, body[data-sheet="right"] #left { display: none; }
-  #sheetbar { display: flex; flex: none; border-bottom: 1px solid var(--line); }
-  #sheetbar button { flex: 1; border: 0; background: none; padding: 11px 6px; color: var(--dim); font: 600 12px var(--cond); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
-  #sheetbar button[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
-  #dock { left: 8px; right: 8px; bottom: calc(46% + 8px); }
-  body.min #dock { bottom: 52px; }
-  #layers { gap: 3px 10px; padding: 6px 10px; }
-  #legend { min-width: 0; width: 100%; }
+  body[data-size="peek"] .panel .scroll { visibility: hidden; }
+  .scroll { padding: 14px max(16px, env(safe-area-inset-right, 0px)) 22px max(16px, env(safe-area-inset-left, 0px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+  #sheethead { display: flex; align-items: flex-end; position: fixed; z-index: 5; left: 0; right: 0; bottom: calc(min(var(--sheet), 100% - var(--top) - 6px) - var(--head)); height: var(--head);
+    padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+    transition: bottom .24s cubic-bezier(.2, .8, .2, 1); }
+  #sheethead::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--faint); }
+  #sheethead button { border: 0; background: none; height: 42px; color: var(--dim); font: 600 12.5px var(--cond); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+  #sheethead button[data-sheet] { flex: 1; }
+  #sheethead button[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+  #sheettoggle { flex: none; width: 48px; display: grid; place-items: center; }
+  #sheettoggle svg { width: 18px; height: 18px; transition: transform .2s; }
+  body[data-size="peek"] #sheettoggle svg { transform: rotate(180deg); }
+  body.dragging .panel, body.dragging #sheethead, body.dragging #dock { transition: none; }
+
+  #dock { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(min(var(--sheet), 100% - var(--top) - 6px) + 8px); align-items: stretch; gap: 6px;
+    transition: bottom .24s cubic-bezier(.2, .8, .2, 1), opacity .15s; }
+  body[data-size="full"] #dock { opacity: 0; pointer-events: none; }
+  body[data-size="full"] #dock > * { pointer-events: none; }
+  #dockrow { display: flex; align-items: stretch; gap: 6px; }
+  #legend { min-width: 0; flex: 1; padding: 6px 10px; }
+  #legend .t { font-size: 11px; line-height: 1.3; margin-bottom: 4px; }
+  #legend .ticks { font-size: 10px; }
+  #layerbtn { display: flex; align-items: center; gap: 6px; flex: none; padding: 0 12px; min-height: 44px; border-radius: 10px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; font-weight: 500; }
+  #layerbtn svg { width: 16px; height: 16px; }
+  #layerbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  #layers { display: none; order: -1; align-self: flex-end; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 4px 6px; background: var(--panel-solid); }
+  body.layers-open #layers { display: flex; }
+  #layers .chk { padding: 9px 10px; font-size: 14px; }
+
+  /* touch-sized controls */
+  .row > label { flex-basis: 96px; }
+  .row > input[type=range] { height: 34px; }
+  .seg button { padding: 9px 4px; font-size: 13px; }
+  select, .btn { padding: 10px 12px; font-size: 16px; }
+  .btn { font-size: 14px; }
+  .chk { padding: 6px 0; }
+  .chk input { width: 18px; height: 18px; }
+  td { padding-top: 8px; padding-bottom: 8px; }
+  td.n, th.n { padding-top: 8px; padding-bottom: 8px; }
+  #labels span { font-size: 10.5px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
-<body data-sheet="left">
+<body data-sheet="left" data-size="half">
 <div id="stage">
   <canvas id="globe" aria-label="Interactive 3D globe. Drag to rotate, scroll or pinch to zoom, click to inspect a location."></canvas>
   <div id="labels"></div>
@@ -176,6 +219,7 @@ tr.pick:hover td { background: var(--raise); }
     <button role="tab" data-tab="model" aria-selected="false">Model</button>
   </nav>
   <div id="status"><i></i><span>Connecting to USGS live feed…</span></div>
+  <button id="searchbtn" aria-label="Find a city" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   <div class="search">
     <input id="q" type="search" placeholder="Find a city…" autocomplete="off" aria-label="Find a city">
     <ul id="qlist" hidden></ul>
@@ -183,12 +227,13 @@ tr.pick:hover td { background: var(--raise); }
 </header>
 
 
+<div id="sheethead">
+  <button data-sheet="left" aria-selected="true">Controls</button>
+  <button data-sheet="right" aria-selected="false">Report</button>
+  <button id="sheettoggle" aria-label="Collapse or expand the panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+</div>
+
 <aside class="panel" id="left" aria-label="Controls">
-  <div id="sheetbar" role="tablist">
-    <button data-sheet="left" aria-selected="true">Controls</button>
-    <button data-sheet="right" aria-selected="false">Report</button>
-    <button data-sheet="min" aria-selected="false">Hide</button>
-  </div>
   <div class="scroll" id="tab-forecast">
     <section>
       <h2>Forecast question</h2>
@@ -278,7 +323,10 @@ tr.pick:hover td { background: var(--raise); }
 </aside>
 
 <div id="dock">
-  <div id="legend"></div>
+  <div id="dockrow">
+    <div id="legend"></div>
+    <button id="layerbtn" aria-expanded="false" aria-controls="layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>Layers</button>
+  </div>
   <div id="layers">
     <label class="chk"><input type="checkbox" data-layer="hazard" checked> Forecast</label>
     <label class="chk"><input type="checkbox" data-layer="quakes"> Earthquakes</label>
