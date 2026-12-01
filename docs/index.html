@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SeismoSphere AI · Earthquake hazard, open to everyone</title>
-<meta name="description" content="A free, open 3D globe that turns 127 years of earthquake records and 13,696 mapped faults into a forecast anyone can read. No account, no ads.">
+<title>SeismoSphere AI · Understand Earth's seismic activity</title>
+<meta name="description" content="Real-time earthquakes, the historical record, active faults and a tested probabilistic hazard forecast on an interactive 3D globe. Free and open; public data needs no account.">
 <meta property="og:title" content="SeismoSphere AI">
-<meta property="og:description" content="Earthquake hazard, open to everyone. A free 3D globe with a tested forecast, the historical record, active faults and shaking scenarios.">
+<meta property="og:description" content="Real-time earthquakes, historical seismic patterns, active fault systems and probabilistic hazard assessments on an interactive 3D globe.">
 <meta property="og:image" content="assets/shot-forecast.jpg">
 <meta name="theme-color" content="#eef1ef">
 <link rel="icon" type="image/png" href="assets/favicon.png">
@@ -14,6 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<script>document.documentElement.className = "js";</script>
+<script src="live/config.js"></script>
 <style>
 /* Layout: a recording sheet. Narrow label column on the left like a chart margin, content on the right.
    The one loud element is the drum record of real earthquakes; everything else stays ink on paper. */
@@ -67,8 +69,7 @@ h1 span { color: var(--hot); }
 .hero aside { display: flex; flex-direction: column; gap: 0; }
 
 /* the drum record */
-.drum { background: var(--sheet); border-block: 1.5px solid var(--ink); }
-.drum .wrap { padding-block: 22px 18px; }
+.drum { background: var(--sheet); border: 1.5px solid var(--ink); padding: 18px 16px 12px; }
 #drum { width: 100%; display: block; overflow: visible; }
 #drum text { font: 11px var(--mono); fill: var(--faint); }
 #drum text.big { fill: var(--ink); font-weight: 500; paint-order: stroke; stroke: var(--sheet); stroke-width: 4px; stroke-linejoin: round; }
@@ -132,14 +133,14 @@ tr.lead td { font-weight: 600; }
 .tip small { font: 13px/1.5 var(--mono); color: #9aa7ac; max-width: 30em; }
 .support a:not(.btn) { color: var(--paper); }
 
-footer .wrap { padding-block: 34px 44px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px 40px; font-size: 14px; color: var(--faint); }
+footer .wrap.old { padding-block: 34px 44px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px 40px; font-size: 14px; color: var(--faint); }
 footer p { max-width: 48em; }
 footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
 
 @media (max-width: 860px) {
   body { font-size: 16.5px; }
   .hero { grid-template-columns: minmax(0, 1fr); }
-  section.band > .wrap, .cap, footer .wrap { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  section.band > .wrap, .cap, footer .wrap.old { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .label { padding-top: 0; }
   .label b { display: inline; }
   .terms, .people { grid-template-columns: minmax(0, 1fr); }
@@ -147,139 +148,209 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
   .tool { grid-template-columns: minmax(0, 1fr); }
   .sources { columns: 1; }
   .top a.plain { display: none; }
+  .stage { height: 380px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kinds, .foot { grid-template-columns: minmax(0, 1fr); }
+  .foot { gap: 22px; }
   .top { gap: 10px; }
   .mark { font-size: 18px; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
+
+/* additions for the account-era page: same ink-on-paper system */
+.skip { position: absolute; left: -999px; } .skip:focus { left: 12px; top: 12px; background: var(--ink); color: var(--paper); padding: 8px 12px; z-index: 9; }
+.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); }
+.note { font: 13px/1.5 var(--mono); color: var(--faint); margin-top: 14px; max-width: 34em; }
+.stagewrap { padding-bottom: 28px; }
+.stage { position: relative; height: clamp(360px, 50vw, 560px); border: 1.5px solid var(--ink); background: #070b10; overflow: hidden; }
+.stage canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; outline-offset: -4px; }
+.stage canvas.dragging { cursor: grabbing; }
+.stage .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: #c3ccce; padding: 24px; text-align: center; font-size: 15px; }
+.stage .chips { position: absolute; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.stage .chips button { font: 500 12px var(--mono); letter-spacing: .04em; padding: 7px 10px; border-radius: 3px; border: 1px solid #3a4852; background: rgba(7,11,16,.8); color: #9aa7ac; cursor: pointer; }
+.stage .chips button[aria-pressed=true] { color: #f8faf9; border-color: #9aa7ac; }
+.stage .read { position: absolute; left: 12px; bottom: 12px; max-width: min(360px, calc(100% - 24px)); background: rgba(7,11,16,.9); border: 1px solid #3a4852; color: #e6ecec; padding: 12px 14px; font-size: 14.5px; line-height: 1.45; }
+.stage .read b { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #9aa7ac; display: block; margin-bottom: 2px; }
+.stage .read a { color: #fff; }
+.stage #labels { display: none; }
+.kind { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border: 1px solid currentColor; border-radius: 3px; white-space: nowrap; }
+.kind.obs { color: var(--ink); } .kind.est { color: #7a5a00; } .kind.fc { color: #1d5c8a; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 28px; margin: 6px 0 26px; max-width: 860px; }
+.stats div { border-top: 1.5px solid var(--ink); padding-top: 10px; }
+.stats strong { font: 700 clamp(26px, 3vw, 38px)/1.1 var(--display); letter-spacing: -.02em; display: block; }
+.stats span { font-size: 14.5px; color: var(--soft); }
+.stamp { font: 13px/1.5 var(--mono); color: var(--faint); margin-top: 14px; }
+td a { font-weight: 500; }
+.tag { display: inline-block; font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 3px; background: var(--ink); color: var(--paper); margin-bottom: 10px; }
+.tag.acct { background: none; color: var(--ink); border: 1px solid var(--ink); }
+.tool p + p { margin-top: 10px; }
+.tool .go { display: inline-block; margin-top: 12px; font-weight: 600; font-size: 15.5px; }
+.kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 36px; margin: 8px 0 34px; }
+.kinds div { border-top: 1.5px solid var(--ink); padding-top: 12px; }
+.kinds p { color: var(--soft); font-size: 15.5px; margin-top: 8px; }
+.cover { border: 1.5px solid var(--ink); background: var(--sheet); max-width: 860px; }
+.cover header { padding: 18px 20px; border-bottom: 1px solid var(--rule); }
+.cover header h3 { margin: 0; font-size: clamp(22px, 2.6vw, 30px); }
+.cover header p { font: 13px/1.5 var(--mono); color: var(--faint); margin-top: 4px; }
+.cover dl { margin: 0; }
+.cover dl div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; padding: 13px 20px; border-bottom: 1px solid var(--rule); align-items: start; }
+.cover dd { margin: 0; font-size: 15.5px; color: var(--soft); } .cover dd b { color: var(--ink); font-weight: 600; }
+.cover footer { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; font-size: 14px; color: var(--faint); }
+details { border-top: 1px solid var(--rule); max-width: 44em; } details:last-of-type { border-bottom: 1px solid var(--rule); }
+summary { cursor: pointer; padding: 15px 28px 15px 0; font-weight: 600; list-style: none; position: relative; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; position: absolute; right: 4px; top: 12px; font: 400 22px var(--mono); color: var(--hot); }
+details[open] summary::after { content: "–"; }
+details p { color: var(--soft); padding: 0 0 16px; font-size: 16px; }
+.join h2 { max-width: 16em; }
+.foot { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 30px 40px; padding-block: 40px 20px; font-size: 14.5px; color: var(--faint); }
+.foot h4 { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); margin: 0 0 10px; }
+.foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; } .foot a { text-decoration: none; color: var(--soft); } .foot a:hover { color: var(--hot); }
+.fine { padding-block: 16px 40px; font-size: 13.5px; color: var(--faint); border-top: 1px solid var(--rule); }
+.js .rv { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; } .js .rv.in { opacity: 1; transform: none; }
+@media (max-width: 520px) { .top .wrap { gap: 8px !important; } .mark { font-size: 15px; gap: 6px; } .mark img { width: 28px; height: 28px; } .btn.small { padding: 7px 9px; font-size: 13px; } .cta .btn { flex: 1 1 100%; justify-content: center; } }
+@media (max-width: 860px) { .cover dl div, .kinds, .foot { grid-template-columns: minmax(0, 1fr); } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; } .stage { height: 380px; } .foot { gap: 22px; } .kinds div { padding-bottom: 16px; } }
+@media (prefers-reduced-motion: reduce) { .js .rv { opacity: 1; transform: none; transition: none; } }
 </style>
 </head>
 <body>
-
-<header class="wrap top">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap" style="display:flex;align-items:center;gap:18px;padding-block:14px">
   <a class="mark" href="./"><img src="assets/logo.png" alt="" width="34" height="34"><span>SeismoSphere <em>AI</em></span></a>
-  <a class="plain" href="#why">Why it exists</a>
-  <a class="plain" href="#evidence">Does it work?</a>
-  <a class="plain" href="#support">Support</a>
-  <a class="btn small" href="app/">Open the globe</a>
-</header>
+  <a class="plain" href="#capabilities">Capabilities</a>
+  <a class="plain" href="live/">Live</a>
+  <a class="plain" href="#method">Methodology</a>
+  <a class="plain" href="#faq">FAQ</a>
+  <a class="btn small line" href="live/?r=%2Fsign-in">Sign In</a>
+  <a class="btn small" href="live/?r=%2Fsign-up">Get Started</a>
+</div></header>
 
-<main>
+<main id="main">
 <div class="wrap hero">
-  <div>
-    <h1>Earthquake risk should not be <span>specialist knowledge.</span></h1>
-  </div>
+  <div><h1>Understand Earth's <span>seismic activity.</span></h1></div>
   <aside>
-    <p class="lede">SeismoSphere AI is a free 3D globe that turns <b>127 years of earthquake records</b> and <b>13,696 mapped faults</b> into a forecast you can read in a minute. No account, no ads, nothing to install.</p>
+    <p class="lede">Explore real-time earthquakes, historical seismic patterns, active fault systems, and AI-powered probabilistic hazard assessments through an interactive 3D global intelligence platform.</p>
     <div class="cta">
-      <a class="btn" href="app/">Open the globe <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-      <a class="btn line" href="#support">Tip $5</a>
+      <a class="btn" href="app/">Explore the Globe <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+      <a class="btn line" href="live/?r=%2Fsign-up">Create Free Account</a>
     </div>
+    <p class="note">The globe, live monitor, forecast and data exports are open without an account.<span class="when-off"> Account sign-up is not open yet: the account server has not been connected.</span></p>
   </aside>
 </div>
 
-<div class="drum">
-  <div class="wrap">
-    <svg id="drum" role="img" aria-label="Every magnitude 6.5 or larger earthquake since 1900, drawn as bursts on one line per decade."></svg>
-    <div class="cap">
-      <b>The record</b>
-      <p>Every earthquake of magnitude 6.5 or larger since 1900, as catalogued by the USGS: <span id="drumcount">4,738</span> of them, one line per decade, read left to right. Taller bursts are larger earthquakes, and the largest are marked in red. This is the same record the forecast learns from.</p>
+<div class="wrap stagewrap">
+  <div class="stage" id="stage">
+    <canvas id="globe" aria-label="Interactive 3D globe showing recent earthquakes, active faults and plate boundaries. Drag to rotate; arrow keys also work."></canvas>
+    <div id="labels"></div>
+    <div class="chips" role="group" aria-label="Globe layers">
+      <button type="button" data-layer="live" aria-pressed="true">Recent earthquakes</button>
+      <button type="button" data-layer="faults" aria-pressed="true">Active faults</button>
+      <button type="button" data-layer="plates" aria-pressed="false">Plate boundaries</button>
     </div>
+    <div class="read" id="read" aria-live="polite"><b>Loading</b>Drawing the globe…</div>
   </div>
+  <div class="cap"><b>Live on this globe</b><p id="stagecap">Observed earthquakes of magnitude 4.5 or larger from the past 7 days, from the USGS feed. Drag to rotate, click a marker for details.</p></div>
 </div>
 
-<section class="band" id="why">
+<section class="band" id="activity">
   <div class="wrap">
-    <div class="label"><b>Why it exists</b></div>
+    <div class="label"><b>Right now</b>Observed, from the USGS feed</div>
     <div>
-      <p class="pledge">This project was created for the good of mankind: to spread access to information to everyone.</p>
-      <div class="prose">
-        <p>Nobody can say when an earthquake will strike. But <b>where they tend to strike, and how often, is one of the better-understood things in earth science.</b> A century of instrument records and decades of fault mapping say a great deal about which places should expect strong shaking within a lifetime.</p>
-        <p>Most of that knowledge sits in journals, agency reports and software written for people with a seismology degree. The people who could use it are a much larger group: a teacher building a lesson, a volunteer coordinator in a town beside a fault, a family deciding where to live, a student who just felt the ground move for the first time.</p>
-        <p>SeismoSphere AI takes public data and standard, published methods and puts the result where a phone can open it. You ask a plain question, such as <b>what is the chance of a magnitude 6 within 100 km of here in the next 30 years</b>, and get a number, the evidence behind it and an account of how far to trust it.</p>
-        <p>Knowing your risk is not the same as being safe. It is where preparation starts, and it should not depend on who you are or what you can pay.</p>
+      <h2>Global seismic activity</h2>
+      <div class="stats" id="stats" aria-live="polite">
+        <div><strong id="s24">–</strong><span>earthquakes M 2.5+ in the last 24 hours</span></div>
+        <div><strong id="s7">–</strong><span>of M 4.5+ in the last 7 days</span></div>
+        <div><strong id="smax">–</strong><span id="smaxl">largest in the last 7 days</span></div>
+        <div><strong id="srev">–</strong><span>of the M 4.5+ events reviewed by a seismologist</span></div>
       </div>
-      <dl class="terms">
-        <div><dt>Free to use</dt><dd>Every feature, for everyone. Nothing is held back for paying users, because there are none.</dd></div>
-        <div><dt>No account, no ads, no analytics</dt><dd>Open the page and use it. The project collects nothing about you.</dd></div>
-        <div><dt>Open code and open data</dt><dd>The model, the pipeline that builds it and every dataset are public. Results can be exported and checked.</dd></div>
-        <div><dt>Clear about its limits</dt><dd>The test results and the weak spots are published next to the forecast.</dd></div>
-      </dl>
+      <div class="tablewrap" style="max-width:860px">
+        <table><thead><tr><th>Latest M 4.5+</th><th class="n">Mag.</th><th class="n">Depth</th><th class="n">Time (UTC)</th><th class="n">Status</th></tr></thead>
+        <tbody id="latest"><tr><td colspan="5">Loading the live feed…</td></tr></tbody></table>
+      </div>
+      <p class="stamp" id="stamp">Waiting for the feed.</p>
+      <p class="note" style="max-width:48em">Counts are what the feed lists, not a complete census. Detection of small earthquakes is far better in the United States than elsewhere, so compare the M 4.5+ figures, not the M 2.5+ ones. Automatic values are often revised.</p>
+      <div class="cta"><a class="btn line" href="live/">Open the live monitor</a></div>
     </div>
   </div>
 </section>
 
-<section class="band" id="tools">
+<section class="band" id="capabilities">
   <div class="wrap">
-    <div class="label"><b>What you can do</b>Five views of one globe</div>
+    <div class="label"><b>Capabilities</b>What is built, and what is not yet</div>
     <div>
-      <h2>Ask a question about any place on Earth.</h2>
-      <div class="tool">
-        <div>
-          <h3>Forecast</h3>
-          <p>Pick a magnitude, a distance and a number of years. The globe colors every place by the chance of at least one such earthquake. Click anywhere for a report: the probability, how it changes with magnitude, what the record shows nearby and which mapped faults are closest.</p>
-          <p>Switch the map to "Right now" to see the next 1 to 90 days, with the fading aftershock activity of recent earthquakes added from the live feed. Or type a question in plain words, such as "chance of a magnitude 7 near Tokyo in 30 years", and get the number with the calculation behind it.</p>
-          <p class="who">For planners ranking cities, and anyone asking "what about where I live?"</p>
-        </div>
-        <figure><img src="assets/shot-forecast.jpg" width="2040" height="1230" loading="lazy" alt="The forecast view: a globe colored by earthquake probability, with a location report for Santiago, Chile."></figure>
-      </div>
-      <div class="tool">
-        <div>
-          <h3>Scenario</h3>
-          <p>Place a hypothetical earthquake, or pick a real one from the past week's live USGS feed. You get rings of estimated shaking intensity, the cities inside each ring with their populations, and the odds of aftershocks over the next day, week and month.</p>
-          <p class="who">For exercise planning, first-hour situational awareness and classroom what-ifs.</p>
-        </div>
-        <figure><img src="assets/shot-scenario.jpg" width="2040" height="1230" loading="lazy" alt="The scenario view: shaking intensity rings around a magnitude 7.4 earthquake near Istanbul, with a table of affected cities."></figure>
-      </div>
-      <div class="tool">
-        <div>
-          <h3>Catalog</h3>
-          <p>92,242 earthquakes on the globe at once. Filter by magnitude, year and depth, hide aftershock clusters, or press play and watch 1973 to today unfold. The plate boundaries draw themselves.</p>
-          <p class="who">For students meeting plate tectonics, and researchers who want a fast look at a region.</p>
-        </div>
-        <figure><img src="assets/shot-catalog.jpg" width="2040" height="1230" loading="lazy" alt="The catalog view: thousands of earthquakes around Japan colored by depth, tracing the subduction zones."></figure>
-      </div>
+      <h2>Nine tools on one globe.</h2>
+      <p class="note" style="margin:-8px 0 30px">Every picture below is a screenshot of the running site, taken on 1 December 2026.</p>
       <div class="tool text">
-        <div>
-          <h3>Interior</h3>
-          <p>Cut a slice out of the planet. The cut face shows the crust, mantle and core, with earthquakes drawn at the depth they happened, so you can see a plate sinking under Japan or the Andes. Volcanoes, the zones where their magma forms and the plumes under hotspots such as Hawaii and Iceland are drawn in, and each layer can be switched off.</p>
-          <p class="who">For anyone who has wondered what is actually molten down there. Mostly, nothing is.</p>
+        <div><span class="tag">Available</span><h3>Interactive 3D Global Map</h3><p>One globe carries every layer: coastlines and borders, 13,696 mapped active faults, plate boundaries, cities, volcanoes, the earthquake catalogue and the forecast. Drag to turn it, pinch or scroll to zoom, click anywhere for a report on that place.</p><p>The globe at the top of this page is the same renderer with a reduced set of layers.</p><a class="go" href="app/">Open the full globe →</a></div>
+        
+      </div>
+      <div class="tool">
+        <div><span class="tag">Available</span><h3>Live Earthquake Monitoring</h3><p>Earthquakes as the USGS and EMSC networks report them, merged so one event is listed once. Filter by region, magnitude, depth and time. Each event shows whether its values are automatic or reviewed by a seismologist.</p><p>The page says when it last heard from each source, and says so plainly if a source stops answering.</p><a class="go" href="live/">Open the live monitor →</a></div>
+        <figure class="rv"><img src="assets/shot-live.jpg" width="2040" height="1230" loading="lazy" alt="The live monitor: counts for the last 24 hours, a globe of recent earthquakes and a list of significant events with their coverage state."></figure>
+      </div>
+      <div class="tool">
+        <div><span class="tag">Available</span><h3>Earthquake Live Coverage</h3><p>Every significant earthquake gets its own page: a timeline of revisions, USGS ShakeMap intensity and PAGER impact estimates when they are published, tsunami bulletins from the issuing centre, an aftershock outlook and a “What we know so far” summary in which every line names its source and is marked confirmed, preliminary or unavailable.</p><p class="when-off">News articles and email alerts need the project's server, which is not connected yet. Until then those panels say they are unavailable.</p><a class="go" href="#coverage">See a current example →</a></div>
+        <figure class="rv"><img src="assets/shot-event.jpg" width="2040" height="1230" loading="lazy" alt="An event page: magnitude, place, time, review status, PAGER level and the start of the What we know so far summary."></figure>
+      </div>
+      <div class="tool">
+        <div><span class="tag">Available</span><h3>AI Hazard Forecasting</h3><p>A machine-learning model estimates how often earthquakes of a given size occur in each half-degree cell of the planet, from 46 inputs describing past seismicity, faults, plate motion and subducting slabs. You choose a magnitude, a distance and a period, and it returns a probability.</p><p>It is a long-term probabilistic forecast. It does not say when, where exactly, or how large the next earthquake will be.</p><a class="go" href="#method">How it is built and tested →</a></div>
+        <figure class="rv"><img src="assets/shot-forecast.jpg" width="2040" height="1230" loading="lazy" alt="The forecast view: a globe coloured by earthquake probability with a report for one location."></figure>
+      </div>
+      <div class="tool hist" style="grid-template-columns:minmax(0,1fr)">
+        <div style="max-width:40em"><span class="tag">Available</span><h3>Historical Seismic Analysis</h3><p>92,242 catalogued earthquakes on the globe at once. Filter by magnitude, year and depth, separate mainshocks from aftershock clusters, and play 1973 to today as an animation. For any place you can compare the observed magnitude-frequency curve with the model.</p><a class="go" href="app/#catalog">Open the catalogue →</a></div>
+        <div class="drum rv">
+          <svg id="drum" role="img" aria-label="Every magnitude 6.5 or larger earthquake since 1900, drawn as bursts on one line per decade."></svg>
+          <p class="stamp" style="margin-top:8px">Observed record: every earthquake of magnitude 6.5 or larger since 1900 in the USGS catalogue, <span id="drumcount">4,738</span> events, one line per decade. Taller bursts are larger earthquakes; M 8.5 and above are drawn in red.</p>
         </div>
       </div>
-      <div class="tool text">
-        <div>
-          <h3>Model</h3>
-          <p>How the forecast is built, what it was tested against, which inputs matter most and where it is weakest. You can load the trained model itself and run it in your browser: it recomputes the forecast as new earthquakes arrive and for what-if earthquakes, and it checks itself against the training code. There is a short glossary for anyone new to magnitudes, b-values and intensity scales, and CSV and GeoJSON exports for anyone who wants the numbers.</p>
-        </div>
+      <div class="tool">
+        <div><span class="tag">Available</span><h3>Fault Line Intelligence</h3><p>The GEM Global Active Faults database drawn on the globe and coloured by how each fault moves. A location report lists the nearest mapped faults with their slip type and, where published, slip rate. Fault distance, density and slip rate are inputs to the forecast.</p><p>Mapping is uneven between countries, and many damaging earthquakes occur on faults that were not mapped beforehand.</p><a class="go" href="app/">Explore faults on the globe →</a></div>
+        <figure class="rv"><img src="assets/shot-faults.jpg" width="2040" height="1230" loading="lazy" alt="Mapped active faults across Turkey and the eastern Mediterranean, with a location report."></figure>
+      </div>
+      <div class="tool">
+        <div><span class="tag acct">Account required</span><h3>Research Workspace</h3><p>Save regions, by name or by your own boundaries, and compare their recent activity side by side. Save live-monitor filter settings and reopen them in one click. Export any region as CSV or GeoJSON.</p><p>Saving globe layer set-ups and comparing against your own uploaded datasets are planned and not built yet. The public CSV and GeoJSON exports do not need an account.</p><a class="go" href="live/?r=%2Fworkspace">Open the workspace →</a></div>
+        <figure class="rv"><img src="assets/shot-workspace.jpg" width="2040" height="1230" loading="lazy" alt="The research workspace: a comparison table of two saved regions with export buttons, and forms to save regions and map views."></figure>
+      </div>
+      <div class="tool">
+        <div><span class="tag">Available</span><h3>Emergency Response Intelligence</h3><p>For a real or hypothetical earthquake: rings of estimated shaking intensity, the cities inside each ring with their populations, and aftershock probabilities for the next day, week and month. Live event pages add the official USGS estimates when they exist.</p><p>These are first-order estimates for orientation and exercises. SeismoSphere does not issue warnings or instructions; it links to the authority that does.</p><a class="go" href="app/#scenario">Open a scenario →</a></div>
+        <figure class="rv"><img src="assets/shot-scenario.jpg" width="2040" height="1230" loading="lazy" alt="The scenario view: shaking intensity rings around a magnitude 7.4 earthquake near Istanbul with a table of cities."></figure>
+      </div>
+      <div class="tool">
+        <div><span class="tag">Available</span><h3>Educational Tools</h3><p>Cut a slice out of the planet and see the crust, mantle and core with earthquakes at their true depth. An educational mode adds plain-language explanations to technical terms, and a glossary covers magnitude, intensity, b-values and the rest.</p><p>You can ask a question in ordinary words, such as “chance of a magnitude 7 near Tokyo in 30 years”, and see the calculation behind the answer.</p><a class="go" href="app/#interior">Look inside the Earth →</a></div>
+        <figure class="rv"><img src="assets/shot-interior.jpg" width="2040" height="1230" loading="lazy" alt="The interior view: a cutaway of the Earth under Japan showing layers and earthquakes at depth."></figure>
       </div>
     </div>
   </div>
 </section>
 
-<section class="band" id="people">
+<section class="band" id="coverage">
   <div class="wrap">
-    <div class="label"><b>Who it is for</b></div>
+    <div class="label"><b>Live coverage</b>A current example</div>
     <div>
-      <h2>Built for three kinds of people, usable by anyone.</h2>
-      <div class="people">
-        <div><h3>Emergency planners</h3><p>Rank cities by long-term probability, sketch a shaking footprint and an exposure count for a scenario in seconds, and export the cells for a GIS. It is a starting point for a conversation and does not replace an official assessment.</p></div>
-        <div><h3>Scientists</h3><p>A gridded rate forecast with local b-values, magnitude-frequency plots against the observed record, a documented pseudo-prospective test and a reproducible pipeline to rebuild or extend it.</p></div>
-        <div><h3>Students and teachers</h3><p>Rotate the planet, play a century of earthquakes, see faults and plate boundaries line up, then try a magnitude 7 under a city of your choice. Each term is explained in plain words.</p></div>
-      </div>
+      <h2>What a coverage page tells you, and how sure it is.</h2>
+      <div class="prose" style="margin-bottom:26px"><p>This is the most recent earthquake the USGS has flagged as significant, read from its feed as this page loaded. Each line is marked as an observation, an estimate or a forecast.</p></div>
+      <article class="cover rv" id="cover"><header><h3>Loading the latest significant earthquake…</h3></header></article>
     </div>
   </div>
 </section>
 
-<section class="band" id="evidence">
+<section class="band" id="method">
   <div class="wrap">
-    <div class="label"><b>Does it work?</b>Tested on a decade it never saw</div>
+    <div class="label"><b>Methodology</b>Three kinds of statement</div>
     <div>
-      <h2>It beats the standard method by a modest margin, and says so.</h2>
+      <h2>Observed, estimated, forecast: kept apart.</h2>
+      <div class="kinds">
+        <div><span class="kind obs">Observed</span><p>Magnitude, location, depth and time measured by seismic networks, and felt reports. Shown with the reporting agency, review status and time of last update.</p></div>
+        <div><span class="kind est">Estimated</span><p>Shaking intensity and people exposed. Official USGS ShakeMap and PAGER values are used when published; otherwise a first-order calculation, labelled as such.</p></div>
+        <div><span class="kind fc">Forecast</span><p>Probabilities over a stated area and period: the long-term model and aftershock outlooks. Never a time, place and magnitude of a specific earthquake.</p></div>
+      </div>
       <div class="prose">
-        <p>The model was trained only on data from before 2016 and tuned on the decade before that. It was then scored, once, against the earthquakes of 2016 to 2026. The yardstick is a well-tuned smoothed-seismicity map, the common baseline in the field, which knows nothing about faults.</p>
+        <p><b>The model.</b> Gradient-boosted trees with a Poisson objective predict the rate of M ≥ 5 mainshocks in each 0.5° cell. Inputs are smoothed past seismicity at several scales, time since the last large earthquakes, distance to and density of mapped faults, plate boundary type and velocity, and the depth, dip and locking of subducting slabs. Local magnitude-frequency relations extend the rate to larger magnitudes.</p>
+        <p><b>The test.</b> It was trained only on data from before 2016 and tuned on the decade before that, then scored once on the earthquakes of 2016–2026, which it had never seen. The yardstick is a tuned smoothed-seismicity map, the standard baseline, which knows nothing about faults.</p>
       </div>
       <div class="tablewrap" style="margin-top:26px">
         <table>
-          <thead><tr><th>Test earthquakes, 2016–2026</th><th class="n">Events</th><th class="n">Gain over baseline</th></tr></thead>
+          <thead><tr><th>Test earthquakes, 2016–2026</th><th class="n">Events</th><th class="n">Gain over baseline (95% interval)</th></tr></thead>
           <tbody>
             <tr class="lead"><td>M ≥ 5 mainshocks</td><td class="n">5,778</td><td class="n">+0.127 ± 0.014</td></tr>
             <tr><td>M ≥ 5, aftershocks included</td><td class="n">14,582</td><td class="n">+0.108 ± 0.007</td></tr>
@@ -289,54 +360,88 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
         </table>
       </div>
       <div class="prose" style="margin-top:22px">
-        <p>Gain is information gain per earthquake, with a 95% interval. In plain terms: each test earthquake was about <b>14% more likely</b> under this forecast than under the baseline, and about <b>13 times more likely</b> than under a map that treats everywhere alike. It predicted 5,849 mainshocks for the decade and 5,778 happened.</p>
+        <p>Gain is information gain per earthquake. For M ≥ 5 mainshocks, each test earthquake was about <b>14% more likely</b> under this forecast than under the baseline. The model expected 5,849 mainshocks in the decade; 5,778 occurred.</p>
       </div>
       <ul class="limits">
-        <li><b>It forecasts long-term rates.</b> It does not predict individual earthquakes, and no method can.</li>
-        <li><b>The edge for magnitude 7 and above is not statistically clear.</b> Only 99 occurred in the test decade.</li>
-        <li><b>About fifty years of dense records is short.</b> A fault that breaks every few centuries can look quiet, and the map will be too low there.</li>
-        <li><b>Shaking estimates are first-order.</b> They assume a point source on average ground and can be off by an intensity unit or more.</li>
-        <li><b>It is a research and teaching tool.</b> For real decisions use your national hazard model, and for real events use USGS ShakeMap and PAGER.</li>
+        <li><b>It forecasts long-term rates.</b> It cannot predict the time, place or magnitude of an individual earthquake, and no method can.</li>
+        <li><b>The gain for magnitude 7 and above is not statistically distinguishable from zero.</b> Only 99 occurred in the test decade.</li>
+        <li><b>About fifty years of dense records is short.</b> A fault that breaks every few centuries can look quiet, and the forecast will be too low there.</li>
+        <li><b>Shaking and exposure estimates are first-order.</b> They assume a point source on average ground and can be off by an intensity unit or more.</li>
+        <li><b>It is a research and teaching tool.</b> For decisions use your national hazard model and building code; during an event follow your civil protection authority.</li>
       </ul>
+      <div class="cta"><a class="btn line" href="app/#model">Full model details and glossary</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="people">
+  <div class="wrap">
+    <div class="label"><b>Use cases</b></div>
+    <div>
+      <h2>Who uses it, and for what.</h2>
+      <div class="people">
+        <div><h3>Researchers</h3><p>A gridded rate forecast with local b-values, magnitude-frequency plots against the observed record, a documented pseudo-prospective test, CSV and GeoJSON exports, and an open pipeline to rebuild or extend the model.</p></div>
+        <div><h3>Students and educators</h3><p>Turn the planet, play a half-century of earthquakes, watch faults and plate boundaries line up, cut the Earth open, then place a magnitude 7 under a city of your choice. Technical terms are explained in plain words.</p></div>
+        <div><h3>Emergency response</h3><p>Follow a developing event with sourced, time-stamped updates; sketch a shaking footprint and an exposure count for a scenario; rank cities by long-term probability. A starting point for discussion, not a replacement for an official assessment.</p></div>
+      </div>
     </div>
   </div>
 </section>
 
 <section class="band" id="sources">
   <div class="wrap">
-    <div class="label"><b>Built on public work</b></div>
+    <div class="label"><b>Data sources</b>and attribution</div>
     <div>
-      <h2>None of this exists without people who share their data.</h2>
+      <h2>Built on public work.</h2>
       <ul class="sources">
-        <li><b>Earthquakes.</b> <a href="https://earthquake.usgs.gov/earthquakes/search/" rel="noopener">USGS ComCat</a>, 297,016 events from 1900 to today, and the live feed.</li>
+        <li><b>Earthquakes.</b> <a href="https://earthquake.usgs.gov/earthquakes/search/" rel="noopener">USGS ComCat</a>, 297,016 events from 1900, and the USGS real-time feeds, ShakeMap, PAGER and aftershock forecasts.</li>
+        <li><b>Second network.</b> <a href="https://www.seismicportal.eu/" rel="noopener">EMSC SeismicPortal</a>, used to cross-check live events.</li>
+        <li><b>Tsunami bulletins.</b> NOAA tsunami warning centres, shown in their own words with a link.</li>
         <li><b>Active faults.</b> <a href="https://github.com/GEMScienceTools/gem-global-active-faults" rel="noopener">GEM Global Active Faults</a>, Styron &amp; Pagani 2020, CC BY-SA 4.0.</li>
         <li><b>Plate boundaries.</b> Bird 2003, the PB2002 model.</li>
-        <li><b>Sinking plates.</b> USGS Slab1.0, Hayes, Wald &amp; Johnson 2012.</li>
+        <li><b>Subducting slabs.</b> USGS Slab1.0, Hayes, Wald &amp; Johnson 2012.</li>
         <li><b>Shaking intensity.</b> Allen, Wald &amp; Worden 2012.</li>
         <li><b>Aftershocks.</b> Reasenberg &amp; Jones 1989.</li>
-        <li><b>Places.</b> GeoNames (CC BY 4.0) and Natural Earth.</li>
-        <li><b>Volcanoes.</b> Smithsonian Global Volcanism Program list.</li>
-        <li><b>Code.</b> <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">github.com/garrygill/SeismoSphere-AI</a>, including the pipeline that retrains the model.</li>
+        <li><b>Places and population.</b> GeoNames (CC BY 4.0) and Natural Earth.</li>
+        <li><b>Volcanoes.</b> Smithsonian Global Volcanism Program.</li>
         <li><b>Rendering.</b> three.js, MIT licence.</li>
+        <li><b>Code.</b> <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">github.com/garrygill/SeismoSphere-AI</a>, including the training pipeline.</li>
       </ul>
+      <p class="note" style="max-width:48em">SeismoSphere AI is an independent project. It is not affiliated with, endorsed by or a partner of any of these organisations.</p>
     </div>
   </div>
 </section>
 
-<section class="band support" id="support">
+<section class="band" id="faq">
   <div class="wrap">
-    <div class="label"><b>Support</b></div>
+    <div class="label"><b>Questions</b></div>
     <div>
-      <h2>Free for everyone. Kept going by people who chip in.</h2>
-      <div class="prose">
-        <p>SeismoSphere AI will stay free whether or not anyone pays. If it taught you something or saved you time, a <b>$5 tip</b> helps cover the hours it takes to refresh the catalog, retrain and re-test the model, and keep the site working on every kind of device.</p>
-      </div>
+      <h2>Frequently asked.</h2>
+      <details><summary>Can SeismoSphere predict earthquakes?</summary><p>No. Nobody can predict the time, place and magnitude of a specific earthquake. The model gives the probability of at least one earthquake of a chosen size within a chosen distance over a chosen period, in the same sense as a national hazard map.</p></details>
+      <details><summary>Is this an earthquake warning service?</summary><p>No. Live events appear after the shaking, when the networks publish them, usually within minutes. Notifications are notices that an earthquake was recorded. For warnings and instructions, use your national earthquake early-warning and civil protection services.</p></details>
+      <details><summary>Do I need an account?</summary><p>Not to see earthquakes, the forecast, scenarios, the methodology or to export data. An account is for things that belong to you: saved regions and views in the research workspace, and keeping follows and alert settings across devices.</p></details>
+      <details><summary>What happens to my data if I sign up?</summary><p>The account stores your email, an optional name, the purpose you choose, and what you save or follow. There are no ads and no analytics. You can delete the account and its data from the account page. See the <a href="legal.html#privacy">privacy note</a>.</p></details>
+      <details><summary>Why choose a purpose at sign-up?</summary><p>It only changes which starting points you are shown first, and switches plain-language explanations on for students and educators. Every account can use every feature and see all scientific information.</p></details>
+      <details><summary>How current is the live data?</summary><p>The page asks the USGS feed about once a minute and listens to the EMSC stream. Each view shows when it was last updated and which sources answered. First reports are automatic and are often revised as analysts review them.</p></details>
+      <details><summary>Why does the forecast differ from my national hazard map?</summary><p>National models use detailed local fault studies, ground conditions and expert review that a global half-degree model does not have. Where they differ, trust the national model.</p></details>
+      <details><summary>Is it free?</summary><p>Yes, all of it. The project is supported by optional tips, which unlock nothing.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="band support join" id="join">
+  <div class="wrap">
+    <div class="label"><b>Accounts</b></div>
+    <div>
+      <h2>Keep your regions, views and alerts in one place.</h2>
+      <div class="prose"><p>A free account adds a research workspace and carries your follows between devices. Sign up with an email address or with Google. Everything public stays public.</p>
+      <p class="when-off"><b>Sign-up is not open yet.</b> The account system is built, but its server has not been connected to this site, so nobody can register yet. The buttons below lead to pages that explain this.</p></div>
       <div class="tip">
-        <a class="btn hot" id="tipbtn" href="https://ko-fi.com/gurigill" target="_blank" rel="noopener">Tip $5 on Ko-fi</a>
-        <small id="tipnote">Opens Ko-fi in a new tab. A tip is a thank-you, not a tax-deductible donation, and it unlocks nothing: everyone gets the same tool.</small>
+        <a class="btn hot" href="live/?r=%2Fsign-up">Create Free Account</a>
+        <a class="btn line" style="border-color:#9aa7ac;color:var(--paper)" href="live/?r=%2Fsign-in">Sign In</a>
       </div>
-      <div class="prose" style="margin-top:28px">
-        <p>Money is not the only way to help. Share the globe with a teacher, report a mistake, or improve the code on <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">GitHub</a>.</p>
+      <div class="prose" style="margin-top:44px" id="support">
+        <p>This project was created for the good of mankind: to spread access to information to everyone. It stays free whether or not anyone pays. If it was useful, a <a href="https://ko-fi.com/gurigill" target="_blank" rel="noopener">$5 tip on Ko-fi</a> helps cover the hours of upkeep. A tip is a thank-you, not a tax-deductible donation.</p>
       </div>
     </div>
   </div>
@@ -344,16 +449,19 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
 </main>
 
 <footer>
-  <div class="wrap">
-    <div><a class="mark" href="./" style="font-size:17px"><img src="assets/logo.png" alt="" width="26" height="26"><span>SeismoSphere <em>AI</em></span></a></div>
-    <div>
-      <p>SeismoSphere AI is a statistical forecast for education and research. It cannot predict earthquakes and is not a substitute for official hazard assessments, building codes or emergency alerts. In an emergency, follow your local authorities.</p>
-      <nav><a href="app/">Open the globe</a><a href="#why">Why it exists</a><a href="#evidence">Test results</a><a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">Source code</a></nav>
-    </div>
+  <div class="wrap foot">
+    <div><a class="mark" href="./" style="font-size:17px"><img src="assets/logo.png" alt="" width="26" height="26"><span>SeismoSphere <em>AI</em></span></a>
+      <p style="margin-top:12px;max-width:30em">A statistical forecast and live monitor for education and research. It cannot predict earthquakes and does not replace official hazard assessments, building codes or emergency alerts.</p></div>
+    <div><h4>Platform</h4><ul><li><a href="app/">3D globe</a></li><li><a href="live/">Live monitor</a></li><li><a href="live/?r=%2Ffollowing">Following and alerts</a></li><li><a href="live/?r=%2Fworkspace">Research workspace</a></li><li><a href="live/?r=%2Fsign-in">Sign in</a></li><li><a href="live/?r=%2Fsign-up">Create account</a></li></ul></div>
+    <div><h4>Science</h4><ul><li><a href="#method">Methodology</a></li><li><a href="app/#model">Model, tests and glossary</a></li><li><a href="#sources">Data sources</a></li><li><a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">Source code</a></li></ul></div>
+    <div><h4>Legal</h4><ul><li><a href="legal.html#privacy">Privacy</a></li><li><a href="legal.html#terms">Terms of use</a></li><li><a href="legal.html#disclaimer">Scientific disclaimer</a></li><li><a href="legal.html#licences">Licences</a></li><li><a href="https://ko-fi.com/gurigill" target="_blank" rel="noopener">Support the project</a></li></ul></div>
   </div>
+  <div class="wrap fine">In an emergency, follow your local authorities. SeismoSphere AI is independent and is not affiliated with the USGS, EMSC, NOAA or GEM.</div>
 </footer>
 
 <script>
+if (window.SEISMO_LIVE_CONFIG && window.SEISMO_LIVE_CONFIG.supabaseUrl) document.querySelectorAll(".when-off").forEach(function (e) { e.hidden = true; });
+if ("IntersectionObserver" in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }); }, { rootMargin: "0px 0px -8% 0px" }); document.querySelectorAll(".rv").forEach(function (e) { io.observe(e); }); } else document.documentElement.className = "";
 // The drum record: one trace per decade, a damped burst for every M>=6.5 earthquake since 1900.
 (function () {
   var svg = document.getElementById("drum"), NS = "http://www.w3.org/2000/svg", data = null;
@@ -404,10 +512,11 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
     }
   }
   fetch("assets/drum.json").then(function (r) { return r.json(); }).then(function (d) {
-    data = d; document.getElementById("drumcount").textContent = d.length.toLocaleString("en-US"); draw();
+    data = d; document.getElementById("drumcount").textContent = d.length.toLocaleString("en-US"); draw(); if ("ResizeObserver" in window) new ResizeObserver(draw).observe(svg.parentNode);
     var t; window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(draw, 120); });
   }).catch(function () { svg.remove(); });
 })();
 </script>
+<script type="module" src="assets/landing.js?v=1"></script>
 </body>
 </html>

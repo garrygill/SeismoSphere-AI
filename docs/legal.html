@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy, terms and disclaimer · SeismoSphere AI</title>
+<meta name="description" content="Real-time earthquakes, the historical record, active faults and a tested probabilistic hazard forecast on an interactive 3D globe. Free and open; public data needs no account.">
+<meta property="og:title" content="SeismoSphere AI">
+<meta property="og:description" content="Real-time earthquakes, historical seismic patterns, active fault systems and probabilistic hazard assessments on an interactive 3D globe.">
+<meta property="og:image" content="assets/shot-forecast.jpg">
+<meta name="theme-color" content="#eef1ef">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: a recording sheet. Narrow label column on the left like a chart margin, content on the right.
+   The one loud element is the drum record of real earthquakes; everything else stays ink on paper. */
+:root {
+  --paper: #eef1ef;
+  --sheet: #f8faf9;
+  --ink: #12171a;
+  --soft: #4a555b;
+  --faint: #7d898e;
+  --rule: #c6cecc;
+  --hot: #e8431a;
+  --hot-ink: #ffffff;
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --gutter: max(20px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(20px, env(safe-area-inset-right, 0px));
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: inherit; text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { color: var(--hot); }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
+p { margin: 0; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: var(--gutter); padding-right: var(--gutter-r); }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: 18px; padding-block: 18px; }
+.mark { display: flex; align-items: center; gap: 10px; font: 700 20px var(--display); letter-spacing: -.01em; text-decoration: none; margin-right: auto; }
+.mark em { color: var(--hot); }
+.mark span { white-space: nowrap; }
+.top a.plain { font-size: 15px; font-weight: 500; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 13px 20px; border-radius: 4px; border: 1.5px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 16px var(--sans); text-decoration: none; white-space: nowrap; cursor: pointer; transition: transform .12s; }
+.btn:hover { color: var(--paper); transform: translateY(-1px); }
+.btn.line { background: none; color: var(--ink); }
+.btn.line:hover { color: var(--ink); }
+.btn.hot { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); }
+.btn.hot:hover { color: var(--hot-ink); }
+.btn.small { padding: 8px 14px; font-size: 14.5px; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+
+/* hero */
+.hero { padding-block: clamp(28px, 6vw, 72px) 26px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 32px 56px; align-items: end; }
+h1 { font: 800 clamp(40px, 6.6vw, 86px)/0.98 var(--display); letter-spacing: -.035em; margin: 0; text-wrap: balance; }
+h1 span { color: var(--hot); }
+.lede { font-size: clamp(18px, 1.6vw, 21px); line-height: 1.5; color: var(--soft); max-width: 34em; }
+.lede b { color: var(--ink); font-weight: 600; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.hero aside { display: flex; flex-direction: column; gap: 0; }
+
+/* the drum record */
+.drum { background: var(--sheet); border: 1.5px solid var(--ink); padding: 18px 16px 12px; }
+#drum { width: 100%; display: block; overflow: visible; }
+#drum text { font: 11px var(--mono); fill: var(--faint); }
+#drum text.big { fill: var(--ink); font-weight: 500; paint-order: stroke; stroke: var(--sheet); stroke-width: 4px; stroke-linejoin: round; }
+.cap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px 40px; margin-top: 14px; font-size: 14.5px; color: var(--soft); }
+.cap b { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); padding-top: 3px; }
+
+/* sections: margin label + body */
+section.band { border-top: 1px solid var(--rule); }
+section.band > .wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px 40px; padding-block: clamp(40px, 6vw, 84px); }
+.label { font: 500 12px/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding-top: 10px; }
+.label b { display: block; color: var(--ink); font-weight: 500; }
+h2 { font: 700 clamp(28px, 3.6vw, 46px)/1.06 var(--display); letter-spacing: -.025em; margin: 0 0 22px; text-wrap: balance; max-width: 18em; }
+h3 { font: 700 22px/1.2 var(--display); letter-spacing: -.01em; margin: 0 0 8px; }
+.prose { display: flex; flex-direction: column; gap: 16px; max-width: 40em; }
+.prose p { color: var(--soft); }
+.prose p strong, .prose p b { color: var(--ink); font-weight: 600; }
+.pledge { font: 500 clamp(22px, 2.5vw, 30px)/1.3 var(--display); letter-spacing: -.015em; color: var(--ink); max-width: 24em; margin-bottom: 26px; padding-left: 18px; border-left: 4px solid var(--hot); }
+
+.terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 34px; max-width: 860px; }
+.terms div { padding: 16px 0; border-top: 1px solid var(--rule); }
+.terms dt { font-weight: 600; }
+.terms dd { margin: 2px 0 0; color: var(--soft); font-size: 15.5px; }
+
+/* tools */
+.tool { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px 40px; align-items: start; padding: 30px 0; border-top: 1px solid var(--rule); }
+.tool:first-of-type { border-top: 0; padding-top: 0; }
+.tool p { color: var(--soft); font-size: 16px; }
+.tool .who { margin-top: 12px; font: 13px/1.5 var(--mono); color: var(--faint); }
+.tool figure { margin: 0; border: 1.5px solid var(--ink); background: #070b10; }
+.tool.text { grid-template-columns: minmax(0, 1fr); max-width: 40em; }
+
+/* people */
+.people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 36px; }
+.people div { border-top: 1.5px solid var(--ink); padding-top: 14px; }
+.people p { color: var(--soft); font-size: 15.5px; }
+
+/* evidence */
+.tablewrap { overflow-x: auto; max-width: 760px; }
+table { border-collapse: collapse; width: 100%; font-size: 15.5px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font: 500 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding: 0 16px 8px 0; white-space: nowrap; }
+td { padding: 11px 16px 11px 0; border-top: 1px solid var(--rule); }
+td.n, th.n { text-align: right; font-family: var(--mono); padding-right: 0; white-space: nowrap; }
+tr.lead td { font-weight: 600; }
+.limits { list-style: none; margin: 28px 0 0; padding: 0; max-width: 40em; display: flex; flex-direction: column; gap: 12px; }
+.limits li { padding-left: 20px; position: relative; color: var(--soft); font-size: 16px; }
+.limits li::before { content: ""; position: absolute; left: 0; top: .68em; width: 10px; height: 2px; background: var(--hot); }
+.limits b { color: var(--ink); font-weight: 600; }
+
+.sources { columns: 2; column-gap: 40px; max-width: 860px; margin: 0; padding: 0; list-style: none; font-size: 15.5px; }
+.sources li { break-inside: avoid; padding: 10px 0; border-top: 1px solid var(--rule); color: var(--soft); }
+.sources b { color: var(--ink); font-weight: 600; }
+
+/* support */
+.support { background: var(--ink); color: var(--paper); }
+.support .label, .support .label b { color: #9aa7ac; }
+.support h2 { color: var(--paper); }
+.support .prose p { color: #c3ccce; }
+.support .prose p b { color: var(--paper); }
+.tip { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; margin-top: 28px; }
+.tip .btn { font-size: 18px; padding: 16px 26px; }
+.tip small { font: 13px/1.5 var(--mono); color: #9aa7ac; max-width: 30em; }
+.support a:not(.btn) { color: var(--paper); }
+
+footer .wrap.old { padding-block: 34px 44px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px 40px; font-size: 14px; color: var(--faint); }
+footer p { max-width: 48em; }
+footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
+
+@media (max-width: 860px) {
+  body { font-size: 16.5px; }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  section.band > .wrap, .cap, footer .wrap.old { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .label { padding-top: 0; }
+  .label b { display: inline; }
+  .terms, .people { grid-template-columns: minmax(0, 1fr); }
+  .people div { padding-bottom: 18px; }
+  .tool { grid-template-columns: minmax(0, 1fr); }
+  .sources { columns: 1; }
+  .top a.plain { display: none; }
+  .stage { height: 380px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kinds, .foot { grid-template-columns: minmax(0, 1fr); }
+  .foot { gap: 22px; }
+  .top { gap: 10px; }
+  .mark { font-size: 18px; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
+
+/* additions for the account-era page: same ink-on-paper system */
+.skip { position: absolute; left: -999px; } .skip:focus { left: 12px; top: 12px; background: var(--ink); color: var(--paper); padding: 8px 12px; z-index: 9; }
+.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); }
+.note { font: 13px/1.5 var(--mono); color: var(--faint); margin-top: 14px; max-width: 34em; }
+.stagewrap { padding-bottom: 28px; }
+.stage { position: relative; height: clamp(360px, 50vw, 560px); border: 1.5px solid var(--ink); background: #070b10; overflow: hidden; }
+.stage canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; outline-offset: -4px; }
+.stage canvas.dragging { cursor: grabbing; }
+.stage .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: #c3ccce; padding: 24px; text-align: center; font-size: 15px; }
+.stage .chips { position: absolute; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.stage .chips button { font: 500 12px var(--mono); letter-spacing: .04em; padding: 7px 10px; border-radius: 3px; border: 1px solid #3a4852; background: rgba(7,11,16,.8); color: #9aa7ac; cursor: pointer; }
+.stage .chips button[aria-pressed=true] { color: #f8faf9; border-color: #9aa7ac; }
+.stage .read { position: absolute; left: 12px; bottom: 12px; max-width: min(360px, calc(100% - 24px)); background: rgba(7,11,16,.9); border: 1px solid #3a4852; color: #e6ecec; padding: 12px 14px; font-size: 14.5px; line-height: 1.45; }
+.stage .read b { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #9aa7ac; display: block; margin-bottom: 2px; }
+.stage .read a { color: #fff; }
+.stage #labels { display: none; }
+.kind { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border: 1px solid currentColor; border-radius: 3px; white-space: nowrap; }
+.kind.obs { color: var(--ink); } .kind.est { color: #7a5a00; } .kind.fc { color: #1d5c8a; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 28px; margin: 6px 0 26px; max-width: 860px; }
+.stats div { border-top: 1.5px solid var(--ink); padding-top: 10px; }
+.stats strong { font: 700 clamp(26px, 3vw, 38px)/1.1 var(--display); letter-spacing: -.02em; display: block; }
+.stats span { font-size: 14.5px; color: var(--soft); }
+.stamp { font: 13px/1.5 var(--mono); color: var(--faint); margin-top: 14px; }
+td a { font-weight: 500; }
+.tag { display: inline-block; font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 3px; background: var(--ink); color: var(--paper); margin-bottom: 10px; }
+.tag.acct { background: none; color: var(--ink); border: 1px solid var(--ink); }
+.tool p + p { margin-top: 10px; }
+.tool .go { display: inline-block; margin-top: 12px; font-weight: 600; font-size: 15.5px; }
+.kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 36px; margin: 8px 0 34px; }
+.kinds div { border-top: 1.5px solid var(--ink); padding-top: 12px; }
+.kinds p { color: var(--soft); font-size: 15.5px; margin-top: 8px; }
+.cover { border: 1.5px solid var(--ink); background: var(--sheet); max-width: 860px; }
+.cover header { padding: 18px 20px; border-bottom: 1px solid var(--rule); }
+.cover header h3 { margin: 0; font-size: clamp(22px, 2.6vw, 30px); }
+.cover header p { font: 13px/1.5 var(--mono); color: var(--faint); margin-top: 4px; }
+.cover dl { margin: 0; }
+.cover dl div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; padding: 13px 20px; border-bottom: 1px solid var(--rule); align-items: start; }
+.cover dd { margin: 0; font-size: 15.5px; color: var(--soft); } .cover dd b { color: var(--ink); font-weight: 600; }
+.cover footer { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; font-size: 14px; color: var(--faint); }
+details { border-top: 1px solid var(--rule); max-width: 44em; } details:last-of-type { border-bottom: 1px solid var(--rule); }
+summary { cursor: pointer; padding: 15px 28px 15px 0; font-weight: 600; list-style: none; position: relative; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; position: absolute; right: 4px; top: 12px; font: 400 22px var(--mono); color: var(--hot); }
+details[open] summary::after { content: "–"; }
+details p { color: var(--soft); padding: 0 0 16px; font-size: 16px; }
+.join h2 { max-width: 16em; }
+.foot { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 30px 40px; padding-block: 40px 20px; font-size: 14.5px; color: var(--faint); }
+.foot h4 { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); margin: 0 0 10px; }
+.foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; } .foot a { text-decoration: none; color: var(--soft); } .foot a:hover { color: var(--hot); }
+.fine { padding-block: 16px 40px; font-size: 13.5px; color: var(--faint); border-top: 1px solid var(--rule); }
+.js .rv { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; } .js .rv.in { opacity: 1; transform: none; }
+@media (max-width: 860px) { .cover dl div { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .js .rv { opacity: 1; transform: none; transition: none; } }
+</style>
+</head><body>
+<header class="top"><div class="wrap" style="display:flex;align-items:center;gap:18px;padding-block:14px">
+  <a class="mark" href="./"><img src="assets/logo.png" alt="" width="34" height="34"><span>SeismoSphere <em>AI</em></span></a>
+  <a class="btn small line" href="./">Home</a><a class="btn small" href="app/">Open the globe</a></div></header>
+<main>
+<section class="band" id="privacy" style="border-top:0"><div class="wrap"><div class="label"><b>Privacy</b>Last updated 1 December 2026</div><div class="prose">
+<h2>What the site knows about you</h2>
+<p><b>Without an account:</b> nothing is sent to us. There are no ads, analytics or tracking cookies. Follows, notification settings and display preferences are kept in your own browser's storage and can be cleared there.</p>
+<p><b>With an account:</b> the account server (Supabase) stores your email address, an optional display name, the purpose you selected, your saved regions and views, and your follows and alert settings. If you sign in with Google, Google tells us your email address and name; we do not receive your Google password. Passwords are stored only as salted hashes by the authentication service.</p>
+<p><b>Third parties your browser contacts:</b> the USGS and EMSC for earthquake data, Google Fonts for typefaces, GitHub Pages for hosting, and Supabase when accounts are in use. Each receives your IP address as any web server does. If you load the optional in-browser language model, its files come from a public model host.</p>
+<p><b>Deleting your data:</b> the account page has a “Delete account” button that removes the account and everything saved under it. Data is not sold or shared for advertising.</p>
+<p>Questions or requests: open an issue at <a href="https://github.com/garrygill/SeismoSphere-AI/issues" rel="noopener">github.com/garrygill/SeismoSphere-AI</a>.</p>
+</div></div></section>
+<section class="band" id="terms"><div class="wrap"><div class="label"><b>Terms of use</b></div><div class="prose">
+<h2>Using SeismoSphere AI</h2>
+<p>The site is provided free of charge, as is, without warranty of any kind. It may be unavailable, late or wrong, and the data it relays can be revised by the agencies that publish it.</p>
+<p>You may use it for any lawful purpose, including teaching and research, and may cite or reuse its outputs with attribution, subject to the licences of the underlying data. Do not use automated tools to overload the site or the public services it reads from.</p>
+<p>Accounts are personal. We may remove accounts that are used to abuse the service. Tips are voluntary, buy nothing, and are not tax-deductible donations.</p>
+<p>These terms are a plain-language statement by an independent, non-commercial project and have not been reviewed by a lawyer.</p>
+</div></div></section>
+<section class="band" id="disclaimer"><div class="wrap"><div class="label"><b>Scientific disclaimer</b></div><div class="prose">
+<h2>What this is not</h2>
+<p>SeismoSphere AI does not predict earthquakes. Its forecast is a long-term statistical probability and cannot give the time, place or magnitude of any individual earthquake.</p>
+<p>It is not a warning system. It does not issue alerts, evacuation orders or safety instructions, and its notifications arrive after an earthquake has been recorded. Tsunami and emergency information is shown only as published by the responsible authority. If an advisory is not shown, that does not mean there is no threat.</p>
+<p>Shaking, exposure and impact figures are estimates. Do not use this site for engineering design, insurance, property or life-safety decisions; use your national hazard model, building code and civil protection authority.</p>
+<p>The project is independent and is not affiliated with or endorsed by the USGS, EMSC, NOAA, GEM or any other organisation whose data it uses.</p>
+</div></div></section>
+<section class="band" id="licences"><div class="wrap"><div class="label"><b>Licences</b></div><div class="prose">
+<h2>Data and code</h2>
+<p>USGS data are in the public domain. GEM Global Active Faults: CC BY-SA 4.0. GeoNames: CC BY 4.0. Natural Earth: public domain. EMSC data are used under EMSC's terms with attribution. three.js: MIT licence. The full list with references is on the <a href="./#sources">home page</a>; the project's own code is in the <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">public repository</a>.</p>
+</div></div></section>
+</main>
+<footer><div class="wrap fine">In an emergency, follow your local authorities. <a href="./">Back to SeismoSphere AI</a></div></footer>
+</body></html>

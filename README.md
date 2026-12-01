@@ -8,6 +8,14 @@ Built for emergency planners, scientists and students.
 
 **Live app:** https://garrygill.github.io/SeismoSphere-AI/
 
+## Accounts
+
+Public pages (globe, live monitor, forecast, exports) need no account. Optional accounts
+(email and password with verification, Google sign-in, password recovery, profile, and a
+research workspace for saved regions and views) live in the Live app and use Supabase Auth.
+They stay switched off, with a notice on the account pages, until a Supabase project is
+connected: see [LIVE_SETUP.md](LIVE_SETUP.md).
+
 ## What it does
 
 | Tab | Use |
