@@ -6,7 +6,7 @@ An interactive 3D globe for exploring earthquake hazard: a machine-learned spati
 forecast, the historical catalog, mapped active faults, and a shaking-scenario tool.
 Built for emergency planners, scientists and students.
 
-**Live app:** https://garrygill.github.io/feura/ (once GitHub Pages is enabled, see below)
+**Live app:** https://garrygill.github.io/SeismoSphere-AI/ (once GitHub Pages is enabled, see below)
 
 ## What it does
 
@@ -55,7 +55,7 @@ cd docs && python3 -m http.server 8000   # then open http://localhost:8000
 ### Publish with GitHub Pages
 
 Repository **Settings → Pages → Build and deployment → Deploy from a branch**, pick the branch
-and the `/docs` folder, then Save. The site appears at `https://garrygill.github.io/feura/`.
+and the `/docs` folder, then Save. The site appears at `https://garrygill.github.io/SeismoSphere-AI/`.
 Pages on a private repository needs a paid GitHub plan; otherwise make the repository public first.
 
 ## Rebuild the data and model
