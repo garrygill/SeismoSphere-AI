@@ -71,7 +71,7 @@ async function init() {
   globe.on("hover", hover);
   $("#loading").hidden = true;
   loadLive();
-  window.feura = { S, globe, fc, inspect, setScenario, setTab };   // handy in the console
+  window.seismosphere = window.feura = { S, globe, fc, inspect, setScenario, setTab };   // handy in the console
 }
 
 function layout() {
@@ -479,7 +479,7 @@ function exportGrid(kind) {
       const p = prob(f[i], S.years); if (p < 1e-4) continue;
       rows.push([(-180 + (i % nlon + 0.5) * d).toFixed(2), (-90 + (Math.floor(i / nlon) + 0.5) * d).toFixed(2), p.toExponential(3), f[i].toExponential(3), fc.rate.model[i].toExponential(3), fc.rate.reference[i].toExponential(3), fc.b[i].toFixed(2)].join(","));
     }
-    download(`feura_forecast_${tag}.csv`, rows.join("\n"), "text/csv");
+    download(`seismosphere_forecast_${tag}.csv`, rows.join("\n"), "text/csv");
   } else {
     const feats = [];
     for (let i = 0; i < fc.n; i++) {
@@ -487,7 +487,7 @@ function exportGrid(kind) {
       const x = -180 + (i % nlon) * d, y = -90 + Math.floor(i / nlon) * d;
       feats.push({ type: "Feature", properties: { probability: +p.toPrecision(3), rate_per_year: +f[i].toPrecision(3) }, geometry: { type: "Polygon", coordinates: [[[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]]] } });
     }
-    download(`feura_hazard_cells_${tag}.geojson`, JSON.stringify({ type: "FeatureCollection", properties: { question: `P(at least one M>=${S.mag} within ${S.radius} km in ${S.years} yr) >= 1%`, generated: model.generated }, features: feats }), "application/geo+json");
+    download(`seismosphere_hazard_cells_${tag}.geojson`, JSON.stringify({ type: "FeatureCollection", properties: { question: `P(at least one M>=${S.mag} within ${S.radius} km in ${S.years} yr) >= 1%`, generated: model.generated }, features: feats }), "application/geo+json");
   }
 }
 
@@ -512,7 +512,7 @@ function bindUI() {
     }
     if (e.target.id === "r-scen") { setTab("scenario"); setScenario(S.point[0], S.point[1]); }
     else if (e.target.id === "r-fore") { setTab("forecast"); inspect(S.scen.lon, S.scen.lat); }
-    else if (e.target.id === "r-json") download("feura_location_report.json", JSON.stringify(S.report, null, 2), "application/json");
+    else if (e.target.id === "r-json") download("seismosphere_location_report.json", JSON.stringify(S.report, null, 2), "application/json");
   });
   $$("nav button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
   $$("#layers input").forEach((cb) => cb.addEventListener("change", () => { globe.setVisible(cb.dataset.layer, cb.checked); if (cb.dataset.layer === "hazard") $("#legend").hidden = !cb.checked; }));

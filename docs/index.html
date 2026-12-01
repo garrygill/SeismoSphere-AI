@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Feura · Global Earthquake Forecast</title>
+<title>SeismoSphere AI · Global Earthquake Forecast</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="description" content="Interactive 3D globe with a machine-learned spatial earthquake forecast, the historical catalog, mapped active faults and shaking scenarios.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -25,6 +27,7 @@
   --accent-ink: #04222b;
   --warn: #f2b84b;
   --danger: #ef5f4c;
+  --brand: #ff5a1f;
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -48,8 +51,10 @@ a { color: var(--accent); }
 header { position: fixed; z-index: 5; inset: 0 0 auto 0; height: var(--top); display: flex; align-items: center; gap: 14px;
   padding: 0 max(14px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
   background: linear-gradient(#070b10 30%, rgba(7, 11, 16, 0)); }
-.brand { font: 600 19px var(--cond); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
-.brand small { font: 400 12px var(--sans); letter-spacing: 0; text-transform: none; color: var(--dim); margin-left: 10px; }
+.brand { font: 600 19px var(--sans); letter-spacing: -.01em; white-space: nowrap; display: flex; align-items: center; gap: 9px; }
+.brand img { display: block; }
+.brand em, #loading em { color: var(--brand); font-style: italic; }
+.brand small { font: 400 12px var(--sans); letter-spacing: 0; color: var(--dim); margin-left: 2px; }
 nav { display: flex; gap: 2px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
 nav button { border: 0; background: none; padding: 5px 13px; border-radius: 5px; color: var(--dim); cursor: pointer; font-weight: 500; }
 nav button:hover { color: var(--fg); }
@@ -129,12 +134,14 @@ tr.pick:hover td { background: var(--raise); }
 #status i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 #status.on i { background: var(--danger); box-shadow: 0 0 0 3px rgba(239, 95, 76, .25); }
 #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: var(--bg); }
-#loading b { font: 600 22px var(--cond); letter-spacing: .2em; text-transform: uppercase; }
+#loading img { margin: 0 auto; }
+#loading b { font: 600 24px var(--sans); letter-spacing: -.01em; }
 #loading span { color: var(--dim); font: 12px var(--mono); }
 #sheetbar { display: none; }
 
 @media (max-width: 1080px) {
   .brand small, #status { display: none; }
+  .brand span { display: none; }
   header { gap: 8px; flex-wrap: wrap; height: auto; padding-top: 8px; padding-bottom: 14px; }
   .search { order: 3; width: 100%; margin: 0; }
   nav { margin-left: auto; }
@@ -161,7 +168,7 @@ tr.pick:hover td { background: var(--raise); }
 </div>
 
 <header>
-  <div class="brand">Feura<small>Global earthquake forecast</small></div>
+  <div class="brand"><img src="assets/logo.png" alt="" width="30" height="30"><span>SeismoSphere <em>AI</em></span><small>Global earthquake forecast</small></div>
   <nav role="tablist" aria-label="Mode">
     <button role="tab" data-tab="forecast" aria-selected="true">Forecast</button>
     <button role="tab" data-tab="catalog" aria-selected="false">Catalog</button>
@@ -282,7 +289,7 @@ tr.pick:hover td { background: var(--raise); }
   </div>
 </div>
 <div id="tip" hidden></div>
-<div id="loading"><b>Feura</b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
+<div id="loading"><img src="assets/logo.png" alt="" width="84" height="84"><b>SeismoSphere <em>AI</em></b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
 
 <script type="module" src="src/app.js"></script>
 </body>

@@ -1,4 +1,6 @@
-# Feura
+<p><img src="docs/assets/logo.png" alt="" width="72"></p>
+
+# SeismoSphere AI
 
 An interactive 3D globe for exploring earthquake hazard: a machine-learned spatial
 forecast, the historical catalog, mapped active faults, and a shaking-scenario tool.
