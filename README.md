@@ -1,1 +1,79 @@
-# feura
+# Feura
+
+An interactive 3D globe for exploring earthquake hazard: a machine-learned spatial
+forecast, the historical catalog, mapped active faults, and a shaking-scenario tool.
+Built for emergency planners, scientists and students.
+
+**Live app:** https://garrygill.github.io/feura/ (once GitHub Pages is enabled, see below)
+
+## What it does
+
+| Tab | Use |
+| --- | --- |
+| **Forecast** | Probability of at least one M ≥ *m* earthquake within 50–300 km over 1–50 years, anywhere on Earth. Click the globe for a location report: hazard curve, local catalog, magnitude-frequency plot, nearest faults. Ranks large cities and exports CSV / GeoJSON. |
+| **Catalog** | 92,000 earthquakes (M ≥ 5 since 1973, M ≥ 6.5 since 1900). Filter by magnitude, year and depth, hide aftershocks, play through time. |
+| **Scenario** | Place a hypothetical earthquake, or pick one from the live USGS feed. Shows estimated shaking intensity rings, affected cities and population, and an aftershock outlook. |
+| **Model** | How the forecast is built, how it scored on held-out data, and its limits. |
+
+## The model
+
+- **Target:** yearly number of shallow (≤ 70 km), declustered M ≥ 5 earthquakes in each 0.5° cell.
+- **Inputs (19):** smoothed past seismicity at 40/80/160/320 km, last-10-year activity, M ≥ 6.5
+  history since 1900, largest known nearby event, and distance to mapped active faults (by slip
+  type) and to plate boundaries (by class).
+- **Learner:** Poisson gradient-boosted trees (scikit-learn `HistGradientBoostingRegressor`).
+- **Larger magnitudes:** tapered Gutenberg–Richter with a local b-value and a corner magnitude by tectonic setting.
+
+### Pseudo-prospective test
+
+Trained only on data before 2016, scored on 2016–2026, against a tuned smoothed-seismicity
+reference that has no fault information. Gain is information gain per earthquake (natural log, 95% interval).
+
+| Test set | Events | Gain vs reference |
+| --- | ---: | ---: |
+| M ≥ 5 mainshocks (training target) | 5,778 | +0.083 ± 0.012 |
+| M ≥ 5 all events | 14,582 | +0.058 ± 0.007 |
+| M ≥ 6 all events | 1,018 | +0.045 ± 0.025 |
+| M ≥ 7 all events | 99 | +0.029 ± 0.059 |
+
+Predicted 5,732 mainshocks for the decade; 5,778 occurred. The improvement over smoothed
+seismicity is real but modest, and not statistically clear for M ≥ 7.
+
+**This is a long-term statistical forecast for research and teaching. It does not predict
+individual earthquakes and does not replace official hazard models, ShakeMap or PAGER.**
+
+## Run it
+
+The app is a static site in `docs/` with no build step.
+
+```sh
+cd docs && python3 -m http.server 8000   # then open http://localhost:8000
+```
+
+### Publish with GitHub Pages
+
+Repository **Settings → Pages → Build and deployment → Deploy from a branch**, pick the branch
+and the `/docs` folder, then Save. The site appears at `https://garrygill.github.io/feura/`.
+Pages on a private repository needs a paid GitHub plan; otherwise make the repository public first.
+
+## Rebuild the data and model
+
+```sh
+pip install -r pipeline/requirements.txt
+python3 pipeline/fetch_catalog.py     # USGS ComCat, about 300k events
+# place gem_active_faults_harmonized.geojson and PB2002_steps.json in pipeline/raw/ (see sources)
+python3 pipeline/prep_static.py       # basemap, faults, plate boundaries, cities
+python3 pipeline/build_model.py       # features, training, test, export (about 3 minutes)
+```
+
+`prep_static.py` also expects the `world-atlas` npm package and a city list dumped from
+`all-the-cities` under `pipeline/raw/npm/`.
+
+## Sources
+
+- Earthquakes: [USGS ComCat](https://earthquake.usgs.gov/earthquakes/search/) (public domain)
+- Faults: [GEM Global Active Faults](https://github.com/GEMScienceTools/gem-global-active-faults), Styron & Pagani 2020 (CC BY-SA 4.0)
+- Plate boundaries: Bird 2003, PB2002, via [fraxen/tectonicplates](https://github.com/fraxen/tectonicplates)
+- Basemap: Natural Earth via world-atlas. Cities: GeoNames (CC BY 4.0)
+- Intensity: Allen, Wald & Worden 2012. Aftershocks: Reasenberg & Jones 1989. Declustering: Gardner & Knopoff 1974. Corner magnitudes after Bird & Kagan 2004
+- Rendering: three.js (MIT)

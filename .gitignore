@@ -1,0 +1,4 @@
+pipeline/raw/
+pipeline/work/
+__pycache__/
+node_modules/
