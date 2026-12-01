@@ -6,7 +6,7 @@ An interactive 3D globe for exploring earthquake hazard: a machine-learned spati
 forecast, the historical catalog, mapped active faults, and a shaking-scenario tool.
 Built for emergency planners, scientists and students.
 
-**Live app:** https://garrygill.github.io/SeismoSphere-AI/ (once GitHub Pages is enabled, see below)
+**Live app:** https://garrygill.github.io/SeismoSphere-AI/
 
 ## What it does
 
