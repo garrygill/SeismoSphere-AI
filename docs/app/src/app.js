@@ -1,6 +1,6 @@
-import { Globe } from "./globe.js";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js";
-import { lineChart, barChart, esc } from "./charts.js";
+import { Globe } from "./globe.js?v=5";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=5";
+import { lineChart, barChart, esc } from "./charts.js?v=5";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
