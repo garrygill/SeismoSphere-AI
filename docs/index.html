@@ -274,21 +274,21 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
     <div>
       <h2>It beats the standard method by a modest margin, and says so.</h2>
       <div class="prose">
-        <p>The model was trained only on data from before 2016, then scored against the earthquakes of 2016 to 2026. The yardstick is a well-tuned smoothed-seismicity map, the common baseline in the field, which knows nothing about faults.</p>
+        <p>The model was trained only on data from before 2016 and tuned on the decade before that. It was then scored, once, against the earthquakes of 2016 to 2026. The yardstick is a well-tuned smoothed-seismicity map, the common baseline in the field, which knows nothing about faults.</p>
       </div>
       <div class="tablewrap" style="margin-top:26px">
         <table>
           <thead><tr><th>Test earthquakes, 2016–2026</th><th class="n">Events</th><th class="n">Gain over baseline</th></tr></thead>
           <tbody>
-            <tr class="lead"><td>M ≥ 5 mainshocks</td><td class="n">5,778</td><td class="n">+0.083 ± 0.012</td></tr>
-            <tr><td>M ≥ 5, aftershocks included</td><td class="n">14,582</td><td class="n">+0.058 ± 0.007</td></tr>
-            <tr><td>M ≥ 6</td><td class="n">1,018</td><td class="n">+0.045 ± 0.025</td></tr>
-            <tr><td>M ≥ 7</td><td class="n">99</td><td class="n">+0.029 ± 0.059</td></tr>
+            <tr class="lead"><td>M ≥ 5 mainshocks</td><td class="n">5,778</td><td class="n">+0.123 ± 0.013</td></tr>
+            <tr><td>M ≥ 5, aftershocks included</td><td class="n">14,582</td><td class="n">+0.102 ± 0.007</td></tr>
+            <tr><td>M ≥ 6</td><td class="n">1,018</td><td class="n">+0.079 ± 0.026</td></tr>
+            <tr><td>M ≥ 7</td><td class="n">99</td><td class="n">+0.055 ± 0.064</td></tr>
           </tbody>
         </table>
       </div>
       <div class="prose" style="margin-top:22px">
-        <p>Gain is information gain per earthquake, with a 95% interval. In plain terms: each test earthquake was about <b>9% more likely</b> under this forecast than under the baseline, and about <b>13 times more likely</b> than under a map that treats everywhere alike. It predicted 5,732 mainshocks for the decade and 5,778 happened.</p>
+        <p>Gain is information gain per earthquake, with a 95% interval. In plain terms: each test earthquake was about <b>13% more likely</b> under this forecast than under the baseline, and about <b>13 times more likely</b> than under a map that treats everywhere alike. It predicted 5,838 mainshocks for the decade and 5,778 happened.</p>
       </div>
       <ul class="limits">
         <li><b>It forecasts long-term rates.</b> It does not predict individual earthquakes, and no method can.</li>

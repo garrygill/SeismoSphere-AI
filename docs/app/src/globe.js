@@ -1,7 +1,7 @@
 // The 3D globe: basemap texture, forecast raster, fault and boundary lines,
 // earthquake points, markers, and a small orbit controller.
 import * as THREE from "../vendor/three.module.min.js";
-import { D2R, destination } from "./hazard.js?v=7";
+import { D2R, destination } from "./hazard.js?v=8";
 
 export function ll2v(lon, lat, r = 1, out = new THREE.Vector3()) {
   const phi = (lon + 180) * D2R, c = Math.cos(lat * D2R);

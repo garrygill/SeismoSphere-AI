@@ -1,6 +1,6 @@
-import { Globe } from "./globe.js?v=7";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=7";
-import { lineChart, barChart, esc } from "./charts.js?v=7";
+import { Globe } from "./globe.js?v=8";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=8";
+import { lineChart, barChart, esc } from "./charts.js?v=8";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -586,7 +586,14 @@ async function loadLive() {
 }
 
 // ---- model tab --------------------------------------------------------------------
-const FEATURE_NAMES = { rate_s40: "Past M≥5 rate, 40 km smoothing", rate_s80: "Past rate, 80 km", rate_s160: "Past rate, 160 km", rate_s320: "Past rate, 320 km",
+const FEATURE_NAMES = { rate_m45_s40: "Past M≥4.5 rate, 40 km", rate_m45_s80: "Past M≥4.5 rate, 80 km", rate_m45_s160: "Past M≥4.5 rate, 160 km",
+  rate_m45_adaptive: "Past rate, adaptive smoothing", rate_recent5_m45_s80: "Last 5 years' activity", rate_recent20_m45_s80: "Last 20 years' activity",
+  rate_m6_s100: "Past M≥6 rate", rate_deep_s80: "Deep earthquake rate", mean_depth_s80: "Typical depth nearby", mean_mag_excess_s160: "Magnitude mix nearby",
+  fault_length_density: "Mapped fault density", fault_slip_density: "Fault slip-rate density", plate_velocity_all: "Plate motion, all boundaries",
+  plate_velocity_sub: "Plate motion: subduction", plate_velocity_osr: "Plate motion: spreading ridge", plate_velocity_otf: "Plate motion: oceanic transform",
+  plate_velocity_ocb: "Plate motion: oceanic convergent", plate_velocity_crb: "Plate motion: continental rift", plate_velocity_ctf: "Plate motion: continental transform",
+  plate_velocity_ccb: "Plate motion: continental convergent",
+  rate_s40: "Past M≥5 rate, 40 km smoothing", rate_s80: "Past rate, 80 km", rate_s160: "Past rate, 160 km", rate_s320: "Past rate, 320 km",
   rate_all_s80: "Rate incl. aftershocks", rate_recent10_m45_s80: "Last 10 years' activity", rate_hist_m65_s100: "M≥6.5 since 1900", mmax_150km: "Largest known nearby",
   dist_fault_normal: "Dist. to normal fault", dist_fault_reverse: "Dist. to reverse fault", dist_fault_strikeslip: "Dist. to strike-slip fault", dist_fault_subduction: "Dist. to subduction fault",
   dist_fault_ridge: "Dist. to ridge", dist_fault_any: "Dist. to any mapped fault", dist_plate_sub: "Dist. to subduction zone", dist_plate_oceanic: "Dist. to oceanic boundary",
@@ -600,15 +607,15 @@ function buildModelTab() {
   const el = $("#tab-model");
   el.innerHTML = `
     <section><h2>What the model is</h2>
-      <p>A machine-learned map of how often earthquakes start in each half-degree cell of the Earth. It learns from <b>${c.n_total.toLocaleString()}</b> catalogued earthquakes (${Math.round(c.start)}–${Math.floor(c.end)}) and from the distance to mapped active faults and plate boundaries.</p>
-      <p class="note">Gradient-boosted trees with a Poisson objective predict the yearly number of shallow (≤ 70 km), independent M ≥ 5 earthquakes per cell. Inputs for a forecast use only data from before the forecast starts. Larger magnitudes follow a tapered Gutenberg–Richter law with a local b-value.</p>
+      <p>A machine-learned map of how often earthquakes start in each half-degree cell of the Earth. It learns from <b>${c.n_total.toLocaleString()}</b> catalogued earthquakes (${Math.round(c.start)}–${Math.floor(c.end)}) and from mapped active faults, their slip rates, and the position and speed of plate boundaries.</p>
+      <p class="note">Gradient-boosted trees with a Poisson objective, averaged over ${m.seeds || 1} runs, predict the yearly number of shallow (≤ 70 km), independent M ≥ 5 earthquakes per cell from ${m.features.length} inputs. They are trained on ${m.train_cutoffs.length} past ten-year periods, and every design choice was made on the 2006–2016 decade before the test below was run once. Inputs for a forecast use only data from before the forecast starts. Larger magnitudes follow a tapered Gutenberg–Richter law with a local b-value.</p>
     </section>
     <section><h2>Tested on earthquakes it had never seen</h2>
       <p class="note">Trained on data to ${t.window[0]}, then scored against the ${Math.round(t.n_obs).toLocaleString()} mainshocks of ${t.window[0]}–${t.window[1]}. It predicted <b>${Math.round(t.n_pred).toLocaleString()}</b>. The reference is a well-tuned smoothed-seismicity map that knows nothing about faults.</p>
       <table><thead><tr><th>Test set</th><th class="n">Events</th><th class="n">Gain vs ref.</th></tr></thead><tbody>
       ${sets.map(([k, v]) => `<tr><td>${esc(k.replace(">=", " ≥ "))}</td><td class="n">${v.n.toLocaleString()}</td><td class="n">${v.gain_vs_ref >= 0 ? "+" : ""}${v.gain_vs_ref.toFixed(3)} ± ${v.gain_vs_ref_ci.toFixed(3)}</td></tr>`).join("")}
       </tbody></table>
-      <p class="note">Gain is information gain per earthquake in natural-log units, with a 95% interval. <b>+${main.gain_vs_ref.toFixed(2)}</b> means each test earthquake was ${Math.round((main.prob_gain_vs_ref - 1) * 100)}% more likely under the ML map than under the reference. Against a uniform map the gain is ${main.gain_vs_uniform.toFixed(2)} (about ${Math.round(Math.exp(main.gain_vs_uniform))}×). The edge for M ≥ 7 is not statistically clear: only ${sets[3][1].n} such events occurred.</p>
+      <p class="note">Gain is information gain per earthquake in natural-log units, with a 95% interval. <b>+${main.gain_vs_ref.toFixed(2)}</b> means each test earthquake was ${Math.round((main.prob_gain_vs_ref - 1) * 100)}% more likely under the ML map than under the reference. Against a uniform map the gain is ${main.gain_vs_uniform.toFixed(2)} (about ${Math.round(Math.exp(main.gain_vs_uniform))}×). ${sets[3][1].gain_vs_ref - sets[3][1].gain_vs_ref_ci > 0 ? "" : `The edge for M ≥ 7 is not statistically clear: only ${sets[3][1].n} such events occurred.`}</p>
     </section>
     <section><h2>How concentrated is the forecast?</h2>
       ${lineChart({ title: "Share of test earthquakes captured against share of Earth's surface flagged", x: { min: 1e-4, max: 1, log: true, ticks: [[1e-4, "0.01%"], [1e-3, "0.1%"], [1e-2, "1%"], [0.1, "10%"], [1, "100%"]], label: "share of Earth's surface, highest forecast first" },
@@ -621,11 +628,11 @@ function buildModelTab() {
       ${lineChart({ title: "Predicted against observed earthquake counts", x: { min: 0, max: 10, ticks: [[1, "low"], [5.5, "forecast-rate group"], [10, "high"]] }, y: { min: 0, max: Math.ceil(relMax / 200) * 200, ticks: [0, 0.5, 1].map((f) => [f * Math.ceil(relMax / 200) * 200, String(Math.round(f * Math.ceil(relMax / 200) * 200))]) },
         series: [{ pts: t.reliability.map((r, k) => [k + 1, r[0]]), color: "#58c4dd" }, { pts: t.reliability.map((r, k) => [k + 1, r[1]]), color: "#f2b84b", dots: true }] })}
       <div class="key"><span style="--c:#58c4dd">Predicted count</span><span style="--c:#f2b84b">Observed count</span></div>
-      <p class="note">Cells sorted by forecast rate and split into ten groups holding equal predicted counts. The quietest group saw fewer events than predicted and the busiest more, so the map is slightly too flat.</p>
+      <p class="note">Cells sorted by forecast rate and split into ten groups holding equal predicted counts. Bars close to the line mean the predicted counts can be taken at face value. The quietest group saw somewhat fewer events than predicted.</p>
     </section>
     <section><h2>What the model relies on</h2>
       ${imp.map(([k, v]) => `<div class="bar"><span>${esc(FEATURE_NAMES[k] || k)}</span><div><i style="width:${Math.max(1, v / imax * 100)}%"></i></div><span>${v.toFixed(3)}</span></div>`).join("")}
-      <p class="note">Loss of information gain per test earthquake when one input is shuffled. Past seismicity dominates. Fault distance adds a small, real improvement.</p>
+      <p class="note">Loss of information gain per test earthquake when one input is shuffled. Past seismicity dominates, and smaller earthquakes (M ≥ 4.5) turn out to be the most useful input. Fault distance adds a small, real improvement.</p>
     </section>
     <section><h2>Limits you should know</h2>
       <p class="callout">It forecasts long-term average rates. It does not predict individual earthquakes, and no method can.</p>
