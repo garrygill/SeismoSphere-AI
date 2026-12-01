@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { REGIONS, type Follow } from "@intel";
 import { useLive, ago } from "../lib/store";
+import { useAuth } from "../lib/auth";
 import { BACKEND } from "../lib/data";
 import { assets } from "../components/GlobeMap";
 import { Panel } from "../components/ui";
@@ -11,9 +12,9 @@ const describe = (f: Follow) => f.kind === "event" ? "This earthquake and its af
   : f.kind === "region" ? `M ${f.minMag}+ in this region` : f.kind === "bbox" ? `M ${f.minMag}+ inside ${f.south}° to ${f.north}° latitude, ${f.west}° to ${f.east}° longitude` : `Any earthquake of M ${f.minMag}+ worldwide`;
 
 export default function FollowingPage() {
-  const { follows, follow, unfollow, clearFollows, prefs, setPrefs, askBrowserPermission, notes, clearNotes, now, user, signIn, signOut } = useLive();
+  const { follows, follow, unfollow, clearFollows, prefs, setPrefs, askBrowserPermission, notes, clearNotes, now } = useLive(), { account: user } = useAuth();
   const [kind, setKind] = useState("place"), [minMag, setMinMag] = useState(5.5), [city, setCity] = useState(""), [radius, setRadius] = useState(300), [country, setCountry] = useState(""), [region, setRegion] = useState(REGIONS[0].id);
-  const [box, setBox] = useState({ west: "", south: "", east: "", north: "" }), [msg, setMsg] = useState(""), [email, setEmail] = useState(""), [cities, setCities] = useState<{ name: string; lon: number; lat: number; pop: number; cc?: string }[]>([]);
+  const [box, setBox] = useState({ west: "", south: "", east: "", north: "" }), [msg, setMsg] = useState(""), [cities, setCities] = useState<{ name: string; lon: number; lat: number; pop: number; cc?: string }[]>([]);
   const perm = "Notification" in window ? Notification.permission : "unsupported";
   useEffect(() => { assets().then((a) => setCities(a.cities)).catch(() => {}); }, []);
   const matches = city.trim().length >= 2 ? cities.filter((c) => c.name.toLowerCase().startsWith(city.trim().toLowerCase())).slice(0, 6) : [];
@@ -65,8 +66,8 @@ export default function FollowingPage() {
               <p className="small dim">{perm === "unsupported" ? "This browser does not support notifications." : perm === "denied" ? "Notifications are blocked for this site in your browser settings." : "Shown by your browser while SeismoSphere is open in a tab."}</p></div>
             <div><label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={prefs.email} disabled={!BACKEND || !user} onChange={(e) => setPrefs({ email: e.target.checked })} /> Email alerts</label>
               {!BACKEND ? <p className="small dim">Email alerts need the SeismoSphere server, which is not connected to this site yet. Your follows are kept in this browser.</p>
-                : user ? <p className="small dim">Signed in as {user.email}. Every email has a one-click unsubscribe link. <button className="chip" onClick={signOut}>Sign out</button></p>
-                : <div className="btns" style={{ marginTop: 6 }}><input className="field" type="email" placeholder="you@example.com" aria-label="Email address" value={email} onChange={(e) => setEmail(e.target.value)} /><button className="btn" onClick={async () => setMsg(await signIn(email))}>Email me a sign-in link</button></div>}</div>
+                : user ? <p className="small dim">Alerts go to {user.email}. Every email has a one-click unsubscribe link.</p>
+                : <p className="small dim"><Link to="/sign-in?next=%2Ffollowing">Sign in</Link> or <Link to="/sign-up">create a free account</Link> to receive email alerts. Without an account your follows stay in this browser.</p>}</div>
             <label className="small dim">Stay quiet below magnitude <select className="field" value={prefs.quietBelow} onChange={(e) => setPrefs({ quietBelow: +e.target.value })}>{[2.5, 4, 4.5, 5, 5.5, 6].map((m) => <option key={m} value={m}>{m.toFixed(1)}</option>)}</select></label>
           </div>
         </Panel>

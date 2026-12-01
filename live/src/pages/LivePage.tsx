@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { REGIONS, inBox, isSignificant, lifecycle, tsunamiStatus, type QuakeEvent, type Article, type Advisory } from "@intel";
 import { useLive, ago, utc, coords } from "../lib/store";
@@ -15,8 +15,10 @@ const DEPTHS = [["all", "All depths"], ["shallow", "Shallow (under 70 km)"], ["m
 export default function LivePage() {
   const { regionId } = useParams(), nav = useNavigate();
   const { events, loading, error, now, sources, conn, lastOk } = useLive();
-  const region = REGIONS.find((r) => r.id === regionId) || null;
-  const [hours, setHours] = useState("24"), [minMag, setMinMag] = useState("2.5"), [depth, setDepth] = useState("all"), [q, setQ] = useState(""), [sel, setSel] = useState<QuakeEvent | null>(null);
+  const [qs] = useSearchParams(), boxP = (qs.get("box") || "").split(",").map(Number);
+  // a saved custom area from the workspace arrives as ?box=west,south,east,north&name=...
+  const region = useMemo(() => boxP.length === 4 && boxP.every((v) => !isNaN(v)) ? { id: "custom", name: qs.get("name") || "Custom area", west: boxP[0], south: boxP[1], east: boxP[2], north: boxP[3] } : REGIONS.find((r) => r.id === regionId) || null, [regionId, qs]);
+  const [hours, setHours] = useState(qs.get("hours") || "24"), [minMag, setMinMag] = useState(qs.get("mag") || "2.5"), [depth, setDepth] = useState(qs.get("depth") || "all"), [q, setQ] = useState(""), [sel, setSel] = useState<QuakeEvent | null>(null);
 
   const inRegion = useMemo(() => (region ? events.filter((e) => inBox(e.lon, e.lat, region)) : events), [events, region]);
   const list = useMemo(() => inRegion.filter((e) => now - e.time <= +hours * 36e5 && e.mag >= +minMag

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { type QuakeEvent, type Follow, followMatches, aftershocksOf, isSignificant, lifecycle } from "@intel";
 import { loadCatalog, BACKEND } from "./data";
 import * as backend from "./backend";
+import { useAuth } from "./auth";
 
 // Where the site lives, so links work whether it is served from / or from a sub-folder.
 const at = location.pathname.indexOf("/live/");
@@ -24,7 +25,6 @@ interface Store {
   notes: Note[]; markRead: (id?: string) => void; clearNotes: () => void;
   prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void; askBrowserPermission: () => Promise<string>;
   edu: boolean; setEdu: (v: boolean) => void;
-  user: backend.User | null; signIn: (email: string) => Promise<string>; signOut: () => void;
 }
 const Ctx = createContext<Store | null>(null);
 export const useLive = () => useContext(Ctx)!;
@@ -37,7 +37,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [sources, setSources] = useState<Store["sources"]>({}), [online, setOnline] = useState(navigator.onLine), [now, setNow] = useState(Date.now());
   const [follows, setFollows] = useState<Follow[]>(() => load("ssl.follows", [])), [notes, setNotes] = useState<Note[]>(() => load("ssl.notes", []));
   const [prefs, setPrefsState] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...load("ssl.prefs", {}) })), [edu, setEduState] = useState<boolean>(() => load("ssl.edu", false));
-  const [user, setUser] = useState<backend.User | null>(null);
+  const { account: user } = useAuth();
   const seen = useRef<Map<string, number>>(new Map(Object.entries(load<Record<string, number>>("ssl.seen", {})))), primed = useRef(seen.current.size > 0);
   const followsRef = useRef(follows), prefsRef = useRef(prefs), fails = useRef(0), timer = useRef<number>();
   followsRef.current = follows; prefsRef.current = prefs;
@@ -87,7 +87,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       const open = () => { if (closed) return; try { ws = new WebSocket("wss://www.seismicportal.eu/standing_order/websocket"); ws.onmessage = poke; ws.onclose = () => { wsTimer = window.setTimeout(open, 30000); }; ws.onerror = () => ws?.close(); } catch { /* sockets blocked */ } };
       open();
     }
-    if (BACKEND) backend.currentUser().then(setUser);
     return () => { closed = true; stop(); ws?.close(); window.clearTimeout(wsTimer); window.clearTimeout(debounce); window.clearTimeout(timer.current); window.clearInterval(tick);
       window.removeEventListener("online", on); window.removeEventListener("offline", off); document.removeEventListener("visibilitychange", vis); };
   }, [refresh]);
@@ -108,8 +107,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     prefs, setPrefs: (p) => setPrefsState((old) => { const next = { ...old, ...p }; save("ssl.prefs", next); return next; }),
     askBrowserPermission: async () => { if (!("Notification" in window)) return "unsupported"; const r = await Notification.requestPermission(); return r; },
     edu, setEdu: (v) => { setEduState(v); save("ssl.edu", v); },
-    user, signIn: (email) => backend.signIn(email, location.origin + BASE + "following"), signOut: () => { backend.signOut(); setUser(null); },
-  }), [events, loading, error, lastOk, conn, sources, refresh, now, follows, notes, prefs, edu, user]);
+  }), [events, loading, error, lastOk, conn, sources, refresh, now, follows, notes, prefs, edu]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

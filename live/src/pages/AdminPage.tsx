@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLive, ago } from "../lib/store";
+import { useAuth } from "../lib/auth";
 import { BACKEND } from "../lib/data";
 import { admin } from "../lib/backend";
 import { Panel } from "../components/ui";
@@ -8,11 +9,11 @@ const FUNCTIONS = ["ingest-usgs", "ingest-emsc", "ingest-tsunami", "ingest-news"
 
 /** Controls for site administrators: ingestion health, manual corrections and official entries. */
 export default function AdminPage() {
-  const { user, events, now } = useLive();
+  const { events, now } = useLive(), { account: user } = useAuth();
   const [runs, setRuns] = useState<any[]>([]), [msg, setMsg] = useState(""), [id, setId] = useState(""), [entry, setEntry] = useState({ category: "government", title: "", source: "", url: "", body: "" });
   useEffect(() => { if (BACKEND && user?.admin) admin.runs().then(setRuns); }, [user]);
   if (!BACKEND) return <><div className="pagehead"><h1>Administration</h1></div><p className="notice">Administration needs the SeismoSphere server (Supabase). This site is running in direct mode, reading the public feeds from the browser, so there is nothing to administer yet. See LIVE_SETUP.md in the repository.</p></>;
-  if (!user?.admin) return <><div className="pagehead"><h1>Administration</h1></div><p className="notice">Sign in on the Following page with an administrator account to use these controls.</p></>;
+  if (!user?.admin) return <><div className="pagehead"><h1>Administration</h1></div><p className="notice">Sign in with an administrator account to use these controls.</p></>;
   const act = async (p: Promise<string>) => { setMsg(await p); admin.runs().then(setRuns); };
   return (<>
     <div className="pagehead"><h1>Administration</h1>{msg && <span className="small dim" role="status">{msg}</span>}</div>

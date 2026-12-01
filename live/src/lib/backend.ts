@@ -7,7 +7,9 @@ import type { Prefs } from "./store";
 
 export interface User { id: string; email: string; admin: boolean; }
 let client: SupabaseClient | null = null;
-const db = () => (client ||= createClient(CONFIG.supabaseUrl!, CONFIG.supabaseKey!, { auth: { persistSession: true, detectSessionInUrl: true } }));
+const db = () => (client ||= createClient(CONFIG.supabaseUrl!, CONFIG.supabaseKey!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }));
+/** The shared Supabase client (only call when BACKEND is true). */
+export const supabase = db;
 const ms = (s: string | null) => (s ? Date.parse(s) : 0);
 
 export const rowToEvent = (r: any): QuakeEvent => ({
@@ -69,18 +71,6 @@ export function subscribe(onChange: () => void): () => void {
 }
 
 // ---- accounts, follows, notifications ---------------------------------------------
-export async function currentUser(): Promise<User | null> {
-  if (!BACKEND) return null;
-  const { data } = await db().auth.getUser(); if (!data.user) return null;
-  const p = await db().from("profiles").select("is_admin").eq("user_id", data.user.id).maybeSingle();
-  return { id: data.user.id, email: data.user.email || "", admin: !!p.data?.is_admin };
-}
-export async function signIn(email: string, redirect: string): Promise<string> {
-  if (!BACKEND) return "Accounts need the server to be set up. Your follows are saved in this browser.";
-  const { error } = await db().auth.signInWithOtp({ email, options: { emailRedirectTo: redirect } });
-  return error ? error.message : "Check your inbox for a sign-in link.";
-}
-export function signOut() { if (BACKEND) db().auth.signOut(); }
 export async function saveFollows(user: User, follows: Follow[], prefs: Prefs) {
   await db().from("notification_prefs").upsert({ user_id: user.id, browser: prefs.browser, email: prefs.email, email_address: prefs.emailAddress || user.email, quiet_below: prefs.quietBelow });
   await db().from("follows").delete().eq("user_id", user.id);

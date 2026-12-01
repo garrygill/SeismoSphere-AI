@@ -63,8 +63,19 @@ Never put the service-role key, `CRON_SECRET` or `RESEND_API_KEY` in this file.
 
 ## 6. Accounts and administrators
 
-- Sign-in uses Supabase's email magic links. In the dashboard under Authentication → URL Configuration,
-  add the site's `live/following` address to the allowed redirect URLs.
+- Apply both migrations in `supabase/migrations/` (the second adds profile fields, the research
+  workspace table `saved_items` and the `delete_my_account()` function).
+- Accounts use email and password with email verification. In the dashboard under
+  Authentication → Sign In / Providers keep "Confirm email" on.
+- Under Authentication → URL Configuration set the Site URL to the site's `live/` address and add
+  `live/welcome`, `live/reset-password` and `live/following` to the allowed redirect URLs.
+- Google sign-in: create an OAuth client in Google Cloud Console (type "Web application", authorised
+  redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`), then paste its client ID and
+  secret under Authentication → Sign In / Providers → Google. The secret stays in Supabase; it never
+  goes into this repository. Until this is done the "Continue with Google" button reports that Google
+  sign-in is not set up.
+- Until `config.js` names a project the account pages say accounts are not switched on, and every
+  public page keeps working.
 - Make someone an administrator: `update public.profiles set is_admin = true where user_id = '...';`
   Administrators get `/live/admin`: ingestion status, manual runs, ending or pinning coverage, hiding
   events or articles, and adding official timeline entries (each needs a named source and a link).

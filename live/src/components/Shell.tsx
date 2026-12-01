@@ -2,10 +2,11 @@ import { useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useLive, SITE, appUrl, ago } from "../lib/store";
+import { useAuth } from "../lib/auth";
 import { Icon } from "./ui";
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { notes, markRead, clearNotes, edu, setEdu, now } = useLive(), [open, setOpen] = useState(false), nav = useNavigate();
+  const { notes, markRead, clearNotes, edu, setEdu, now } = useLive(), { account, loading: authLoading } = useAuth(), [open, setOpen] = useState(false), nav = useNavigate();
   const unread = notes.filter((n) => !n.read).length;
   return (
     <div className="ssl">
@@ -14,7 +15,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="ssl-nav" aria-label="Sections">
           <a href={appUrl("#forecast")}>Forecast</a><a href={appUrl("#catalog")}>Catalog</a><a href={appUrl("#scenario")}>Scenario</a><a href={appUrl("#interior")}>Interior</a>
           <NavLink to="/" end className={({ isActive }) => (isActive ? "on keep" : "keep")}>Live</NavLink>
-          <NavLink to="/following" className={({ isActive }) => (isActive ? "on keep" : "keep")}>Following</NavLink>
+          <NavLink to="/following" className={({ isActive }) => (isActive ? "on" : "")}>Following</NavLink>
+          <NavLink to="/workspace" className={({ isActive }) => (isActive ? "on" : "")}>Workspace</NavLink>
           <a href={appUrl("#model")}>Model</a>
         </nav>
         <div className="ssl-tools">
@@ -33,6 +35,9 @@ export function Shell({ children }: { children: ReactNode }) {
                 </motion.div>)}
             </AnimatePresence>
           </div>
+          {authLoading ? null : account
+            ? <Link className="btn" to="/account" title={account.email}>{account.name ? account.name.split(" ")[0] : "Account"}</Link>
+            : <><Link className="btn acct-in" to="/sign-in">Sign in</Link><Link className="btn primary" to="/sign-up">Get started</Link></>}
         </div>
       </header>
       <main className="ssl-main">{children}</main>
