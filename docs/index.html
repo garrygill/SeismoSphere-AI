@@ -3,343 +3,407 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SeismoSphere AI · Global Earthquake Forecast</title>
+<title>SeismoSphere AI · Earthquake hazard, open to everyone</title>
+<meta name="description" content="A free, open 3D globe that turns 127 years of earthquake records and 13,696 mapped faults into a forecast anyone can read. No account, no ads.">
+<meta property="og:title" content="SeismoSphere AI">
+<meta property="og:description" content="Earthquake hazard, open to everyone. A free 3D globe with a tested forecast, the historical record, active faults and shaking scenarios.">
+<meta property="og:image" content="assets/shot-forecast.jpg">
+<meta name="theme-color" content="#eef1ef">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<meta name="description" content="Interactive 3D globe with a machine-learned spatial earthquake forecast, the historical catalog, mapped active faults and shaking scenarios.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
 <style>
-/* Layout: the globe is the page. Two instrument panels float over it (controls left, report right);
-   on narrow screens they become one bottom sheet. Single dark theme on purpose: the globe reads against night. */
+/* Layout: a recording sheet. Narrow label column on the left like a chart margin, content on the right.
+   The one loud element is the drum record of real earthquakes; everything else stays ink on paper. */
 :root {
-  color-scheme: dark;
-  --bg: #070b10;
-  --panel: rgba(13, 19, 27, .92);
-  --panel-solid: #0d131b;
-  --raise: #151e29;
-  --line: #233040;
-  --fg: #dbe4ec;
-  --dim: #8496a8;
-  --faint: #56677a;
-  --accent: #58c4dd;
-  --accent-ink: #04222b;
-  --warn: #f2b84b;
-  --danger: #ef5f4c;
-  --brand: #ff5a1f;
+  --paper: #eef1ef;
+  --sheet: #f8faf9;
+  --ink: #12171a;
+  --soft: #4a555b;
+  --faint: #7d898e;
+  --rule: #c6cecc;
+  --hot: #e8431a;
+  --hot-ink: #ffffff;
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --top: 52px;
+  --gutter: max(20px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(20px, env(safe-area-inset-right, 0px));
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); overflow: hidden; }
-button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-[hidden] { display: none !important; }
-a { color: var(--accent); }
-
-#stage { position: fixed; inset: 0; }
-#globe { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
-#globe.dragging { cursor: grabbing; }
-#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-#labels span { position: absolute; transform: translate(8px, -50%); font: 500 11px var(--cond); letter-spacing: .02em; color: #c5d2de; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: nowrap; }
-#labels span::before { content: ""; position: absolute; left: -10px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: #c5d2de; }
-
-header { position: fixed; z-index: 5; inset: 0 0 auto 0; height: var(--top); display: flex; align-items: center; gap: 14px;
-  padding: 0 max(14px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
-  background: linear-gradient(#070b10 30%, rgba(7, 11, 16, 0)); }
-.brand { font: 600 19px var(--sans); letter-spacing: -.01em; white-space: nowrap; display: flex; align-items: center; gap: 9px; }
-.brand img { display: block; }
-.brand em, #loading em { color: var(--brand); font-style: italic; }
-.brand small { font: 400 12px var(--sans); letter-spacing: 0; color: var(--dim); margin-left: 2px; }
-nav { display: flex; gap: 2px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
-nav button { border: 0; background: none; padding: 5px 13px; border-radius: 5px; color: var(--dim); cursor: pointer; font-weight: 500; }
-nav button:hover { color: var(--fg); }
-nav button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
-.search { position: relative; margin-left: auto; width: 230px; }
-.search input { width: 100%; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-.search ul { position: absolute; z-index: 9; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; }
-.search li { padding: 5px 8px; border-radius: 5px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
-.search li:hover, .search li.on { background: var(--raise); }
-.search li i { font-style: normal; color: var(--faint); font: 12px var(--mono); }
-
-.panel { position: fixed; z-index: 4; top: calc(var(--top) + 4px); bottom: 14px; width: 348px; display: flex; flex-direction: column;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(8px); overflow: hidden; }
-#left { left: max(14px, env(safe-area-inset-left, 0px)); }
-#right { right: max(14px, env(safe-area-inset-right, 0px)); width: 372px; }
-.scroll { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-h2 { font: 600 12px var(--cond); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; }
-h3 { font: 600 15px var(--sans); margin: 0 0 4px; text-wrap: balance; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: inherit; text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { color: var(--hot); }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
 p { margin: 0; }
-.note { color: var(--dim); font-size: 12.5px; }
-.note b { color: var(--fg); font-weight: 500; }
-section { display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; align-items: center; gap: 10px; }
-.row > label { flex: 0 0 104px; color: var(--dim); font-size: 13px; }
-.row > output { flex: 0 0 62px; text-align: right; font: 500 13px var(--mono); }
-.row > input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
-select, .btn { background: var(--raise); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; cursor: pointer; }
-.row > select { flex: 1; min-width: 0; }
-.btn:hover, select:hover { border-color: var(--faint); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.seg { display: flex; flex: 1; background: var(--raise); border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
-.seg button { flex: 1; border: 0; background: none; border-radius: 5px; padding: 3px 4px; cursor: pointer; color: var(--dim); font: 500 12.5px var(--mono); }
-.seg button[aria-pressed="true"] { background: var(--line); color: var(--fg); }
-.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
-.chk input { accent-color: var(--accent); }
-.chk i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: var(--gutter); padding-right: var(--gutter-r); }
 
-.big { font: 500 34px/1 var(--mono); letter-spacing: -.02em; }
-.big small { font: 400 13px var(--sans); color: var(--dim); letter-spacing: 0; margin-left: 6px; }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; margin: 0; }
-.kv dt { color: var(--dim); }
-.kv dd { margin: 0; text-align: right; white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-th { text-align: left; font: 600 11px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 3px 6px 3px 0; }
-td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); vertical-align: top; }
-td.n, th.n { text-align: right; font-family: var(--mono); padding: 4px 0 4px 12px; white-space: nowrap; }
-td.m { font: 600 12.5px var(--mono); white-space: nowrap; padding-right: 12px; }
-tr.pick { cursor: pointer; }
-tr.pick:hover td { background: var(--raise); }
-.chip { display: inline-block; min-width: 30px; text-align: center; padding: 1px 6px; border-radius: 4px; font: 600 12px var(--mono); color: #10151b; }
-.chart { width: 100%; height: auto; display: block; }
-.chart text { font: 10px var(--mono); fill: var(--dim); }
-.chart .ax { stroke: var(--line); stroke-width: 1; fill: none; }
-.chart .grid { stroke: var(--line); stroke-width: .5; opacity: .6; }
-.key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); }
-.key span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
-.bar { display: grid; grid-template-columns: 148px 1fr 44px; gap: 8px; align-items: center; font-size: 12px; }
-.bar div { height: 8px; background: var(--raise); border-radius: 3px; overflow: hidden; }
-.bar div i { display: block; height: 100%; background: var(--accent); }
-.bar span:last-child { text-align: right; font-family: var(--mono); color: var(--dim); }
-.callout { border-left: 2px solid var(--warn); padding: 2px 0 2px 12px; color: var(--dim); font-size: 12.5px; }
-.empty { color: var(--dim); display: flex; flex-direction: column; gap: 10px; }
-.empty ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+/* top bar */
+.top { display: flex; align-items: center; gap: 18px; padding-block: 18px; }
+.mark { display: flex; align-items: center; gap: 10px; font: 700 20px var(--display); letter-spacing: -.01em; text-decoration: none; margin-right: auto; }
+.mark em { color: var(--hot); }
+.mark span { white-space: nowrap; }
+.top a.plain { font-size: 15px; font-weight: 500; }
+.btn { display: inline-flex; align-items: center; gap: 10px; padding: 13px 20px; border-radius: 4px; border: 1.5px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 16px var(--sans); text-decoration: none; white-space: nowrap; cursor: pointer; transition: transform .12s; }
+.btn:hover { color: var(--paper); transform: translateY(-1px); }
+.btn.line { background: none; color: var(--ink); }
+.btn.line:hover { color: var(--ink); }
+.btn.hot { background: var(--hot); border-color: var(--hot); color: var(--hot-ink); }
+.btn.hot:hover { color: var(--hot-ink); }
+.btn.small { padding: 8px 14px; font-size: 14.5px; }
+.btn svg { width: 16px; height: 16px; flex: none; }
 
-#dock { position: fixed; z-index: 3; left: 376px; right: 400px; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
-#dock > * { pointer-events: auto; }
-#layers { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; backdrop-filter: blur(8px); }
-#legend { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; min-width: 300px; max-width: 100%; backdrop-filter: blur(8px); }
-#legend .t { font-size: 12px; color: var(--dim); margin-bottom: 5px; }
-#legend .ramp { height: 9px; border-radius: 3px; }
-#legend .ticks { display: flex; justify-content: space-between; font: 10.5px var(--mono); color: var(--dim); margin-top: 3px; }
-#tip { position: fixed; z-index: 6; pointer-events: none; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: 12px var(--mono); white-space: nowrap; }
-#status { font: 12px var(--mono); color: var(--dim); display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#status i { flex: none; }
-@media (max-width: 1380px) { #status { display: none; } }
-#status i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
-#status.on i { background: var(--danger); box-shadow: 0 0 0 3px rgba(239, 95, 76, .25); }
-#loading { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: var(--bg); }
-#loading img { margin: 0 auto; }
-#loading b { font: 600 24px var(--sans); letter-spacing: -.01em; }
-#loading span { color: var(--dim); font: 12px var(--mono); }
+/* hero */
+.hero { padding-block: clamp(28px, 6vw, 72px) 26px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 32px 56px; align-items: end; }
+h1 { font: 800 clamp(40px, 6.6vw, 86px)/0.98 var(--display); letter-spacing: -.035em; margin: 0; text-wrap: balance; }
+h1 span { color: var(--hot); }
+.lede { font-size: clamp(18px, 1.6vw, 21px); line-height: 1.5; color: var(--soft); max-width: 34em; }
+.lede b { color: var(--ink); font-weight: 600; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.hero aside { display: flex; flex-direction: column; gap: 0; }
 
-#sheethead, #searchbtn, #layerbtn { display: none; }
-#dockrow { display: contents; }
+/* the drum record */
+.drum { background: var(--sheet); border-block: 1.5px solid var(--ink); }
+.drum .wrap { padding-block: 22px 18px; }
+#drum { width: 100%; display: block; overflow: visible; }
+#drum text { font: 11px var(--mono); fill: var(--faint); }
+#drum text.big { fill: var(--ink); font-weight: 500; paint-order: stroke; stroke: var(--sheet); stroke-width: 4px; stroke-linejoin: round; }
+.cap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px 40px; margin-top: 14px; font-size: 14.5px; color: var(--soft); }
+.cap b { font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); padding-top: 3px; }
 
-/* Narrow screens: one collapsible bottom sheet (peek / half / full), layers and search tucked behind buttons. */
-@media (max-width: 1080px) {
-  :root { --top: 54px; --sheet: 46vh; --head: 58px; }
-  .brand small, .brand span, #status { display: none; }
-  header { gap: 8px; }
-  nav { flex: 1; min-width: 0; }
-  nav button { flex: 1; padding: 9px 4px; font-size: 13.5px; }
-  #searchbtn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; }
-  #searchbtn svg { width: 18px; height: 18px; }
-  .search { display: none; position: absolute; top: 100%; left: max(14px, env(safe-area-inset-left, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); width: auto; margin: 0; }
-  body.search-open .search { display: block; }
-  .search input { padding: 11px 12px; font-size: 16px; }
-  .search li { padding: 10px; }
+/* sections: margin label + body */
+section.band { border-top: 1px solid var(--rule); }
+section.band > .wrap { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px 40px; padding-block: clamp(40px, 6vw, 84px); }
+.label { font: 500 12px/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding-top: 10px; }
+.label b { display: block; color: var(--ink); font-weight: 500; }
+h2 { font: 700 clamp(28px, 3.6vw, 46px)/1.06 var(--display); letter-spacing: -.025em; margin: 0 0 22px; text-wrap: balance; max-width: 18em; }
+h3 { font: 700 22px/1.2 var(--display); letter-spacing: -.01em; margin: 0 0 8px; }
+.prose { display: flex; flex-direction: column; gap: 16px; max-width: 40em; }
+.prose p { color: var(--soft); }
+.prose p strong, .prose p b { color: var(--ink); font-weight: 600; }
+.pledge { font: 500 clamp(22px, 2.5vw, 30px)/1.3 var(--display); letter-spacing: -.015em; color: var(--ink); max-width: 24em; margin-bottom: 26px; padding-left: 18px; border-left: 4px solid var(--hot); }
 
-  .panel { top: auto; left: 0 !important; right: 0 !important; bottom: 0; width: auto !important; height: var(--sheet); max-height: calc(100% - var(--top) - 6px);
-    border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding-top: var(--head); padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: var(--panel-solid); backdrop-filter: none; transition: height .24s cubic-bezier(.2, .8, .2, 1); }
-  body[data-sheet="left"] #right, body[data-sheet="right"] #left { display: none; }
-  body[data-size="peek"] .panel .scroll { visibility: hidden; }
-  .scroll { padding: 14px max(16px, env(safe-area-inset-right, 0px)) 22px max(16px, env(safe-area-inset-left, 0px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 34px; max-width: 860px; }
+.terms div { padding: 16px 0; border-top: 1px solid var(--rule); }
+.terms dt { font-weight: 600; }
+.terms dd { margin: 2px 0 0; color: var(--soft); font-size: 15.5px; }
 
-  #sheethead { display: flex; align-items: flex-end; position: fixed; z-index: 5; left: 0; right: 0; bottom: calc(min(var(--sheet), 100% - var(--top) - 6px) - var(--head)); height: var(--head);
-    padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
-    transition: bottom .24s cubic-bezier(.2, .8, .2, 1); }
-  #sheethead::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--faint); }
-  #sheethead button { border: 0; background: none; height: 42px; color: var(--dim); font: 600 12.5px var(--cond); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
-  #sheethead button[data-sheet] { flex: 1; }
-  #sheethead button[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
-  #sheettoggle { flex: none; width: 48px; display: grid; place-items: center; }
-  #sheettoggle svg { width: 18px; height: 18px; transition: transform .2s; }
-  body[data-size="peek"] #sheettoggle svg { transform: rotate(180deg); }
-  body.dragging .panel, body.dragging #sheethead, body.dragging #dock { transition: none; }
+/* tools */
+.tool { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px 40px; align-items: start; padding: 30px 0; border-top: 1px solid var(--rule); }
+.tool:first-of-type { border-top: 0; padding-top: 0; }
+.tool p { color: var(--soft); font-size: 16px; }
+.tool .who { margin-top: 12px; font: 13px/1.5 var(--mono); color: var(--faint); }
+.tool figure { margin: 0; border: 1.5px solid var(--ink); background: #070b10; }
+.tool.text { grid-template-columns: minmax(0, 1fr); max-width: 40em; }
 
-  #dock { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(min(var(--sheet), 100% - var(--top) - 6px) + 8px); align-items: stretch; gap: 6px;
-    transition: bottom .24s cubic-bezier(.2, .8, .2, 1), opacity .15s; }
-  body[data-size="full"] #dock { opacity: 0; pointer-events: none; }
-  body[data-size="full"] #dock > * { pointer-events: none; }
-  #dockrow { display: flex; align-items: stretch; gap: 6px; }
-  #legend { min-width: 0; flex: 1; padding: 6px 10px; }
-  #legend .t { font-size: 11px; line-height: 1.3; margin-bottom: 4px; }
-  #legend .ticks { font-size: 10px; }
-  #layerbtn { display: flex; align-items: center; gap: 6px; flex: none; padding: 0 12px; min-height: 44px; border-radius: 10px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; font-weight: 500; }
-  #layerbtn svg { width: 16px; height: 16px; }
-  #layerbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-  #layers { display: none; order: -1; align-self: flex-end; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 4px 6px; background: var(--panel-solid); }
-  body.layers-open #layers { display: flex; }
-  #layers .chk { padding: 9px 10px; font-size: 14px; }
+/* people */
+.people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 36px; }
+.people div { border-top: 1.5px solid var(--ink); padding-top: 14px; }
+.people p { color: var(--soft); font-size: 15.5px; }
 
-  /* touch-sized controls */
-  .row > label { flex-basis: 96px; }
-  .row > input[type=range] { height: 34px; }
-  .seg button { padding: 9px 4px; font-size: 13px; }
-  select, .btn { padding: 10px 12px; font-size: 16px; }
-  .btn { font-size: 14px; }
-  .chk { padding: 6px 0; }
-  .chk input { width: 18px; height: 18px; }
-  td { padding-top: 8px; padding-bottom: 8px; }
-  td.n, th.n { padding-top: 8px; padding-bottom: 8px; }
-  #labels span { font-size: 10.5px; }
+/* evidence */
+.tablewrap { overflow-x: auto; max-width: 760px; }
+table { border-collapse: collapse; width: 100%; font-size: 15.5px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font: 500 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding: 0 16px 8px 0; white-space: nowrap; }
+td { padding: 11px 16px 11px 0; border-top: 1px solid var(--rule); }
+td.n, th.n { text-align: right; font-family: var(--mono); padding-right: 0; white-space: nowrap; }
+tr.lead td { font-weight: 600; }
+.limits { list-style: none; margin: 28px 0 0; padding: 0; max-width: 40em; display: flex; flex-direction: column; gap: 12px; }
+.limits li { padding-left: 20px; position: relative; color: var(--soft); font-size: 16px; }
+.limits li::before { content: ""; position: absolute; left: 0; top: .68em; width: 10px; height: 2px; background: var(--hot); }
+.limits b { color: var(--ink); font-weight: 600; }
+
+.sources { columns: 2; column-gap: 40px; max-width: 860px; margin: 0; padding: 0; list-style: none; font-size: 15.5px; }
+.sources li { break-inside: avoid; padding: 10px 0; border-top: 1px solid var(--rule); color: var(--soft); }
+.sources b { color: var(--ink); font-weight: 600; }
+
+/* support */
+.support { background: var(--ink); color: var(--paper); }
+.support .label, .support .label b { color: #9aa7ac; }
+.support h2 { color: var(--paper); }
+.support .prose p { color: #c3ccce; }
+.support .prose p b { color: var(--paper); }
+.tip { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; margin-top: 28px; }
+.tip .btn { font-size: 18px; padding: 16px 26px; }
+.tip small { font: 13px/1.5 var(--mono); color: #9aa7ac; max-width: 30em; }
+.support a:not(.btn) { color: var(--paper); }
+
+footer .wrap { padding-block: 34px 44px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px 40px; font-size: 14px; color: var(--faint); }
+footer p { max-width: 48em; }
+footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
+
+@media (max-width: 860px) {
+  body { font-size: 16.5px; }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  section.band > .wrap, .cap, footer .wrap { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .label { padding-top: 0; }
+  .label b { display: inline; }
+  .terms, .people { grid-template-columns: minmax(0, 1fr); }
+  .people div { padding-bottom: 18px; }
+  .tool { grid-template-columns: minmax(0, 1fr); }
+  .sources { columns: 1; }
+  .top a.plain { display: none; }
+  .top { gap: 10px; }
+  .mark { font-size: 18px; gap: 8px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }
 </style>
 </head>
-<body data-sheet="left" data-size="half">
-<div id="stage">
-  <canvas id="globe" aria-label="Interactive 3D globe. Drag to rotate, scroll or pinch to zoom, click to inspect a location."></canvas>
-  <div id="labels"></div>
-</div>
+<body>
 
-<header>
-  <div class="brand"><img src="assets/logo.png" alt="" width="30" height="30"><span>SeismoSphere <em>AI</em></span><small>Global earthquake forecast</small></div>
-  <nav role="tablist" aria-label="Mode">
-    <button role="tab" data-tab="forecast" aria-selected="true">Forecast</button>
-    <button role="tab" data-tab="catalog" aria-selected="false">Catalog</button>
-    <button role="tab" data-tab="scenario" aria-selected="false">Scenario</button>
-    <button role="tab" data-tab="model" aria-selected="false">Model</button>
-  </nav>
-  <div id="status"><i></i><span>Connecting to USGS live feed…</span></div>
-  <button id="searchbtn" aria-label="Find a city" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
-  <div class="search">
-    <input id="q" type="search" placeholder="Find a city…" autocomplete="off" aria-label="Find a city">
-    <ul id="qlist" hidden></ul>
-  </div>
+<header class="wrap top">
+  <a class="mark" href="./"><img src="assets/logo.png" alt="" width="34" height="34"><span>SeismoSphere <em>AI</em></span></a>
+  <a class="plain" href="#why">Why it exists</a>
+  <a class="plain" href="#evidence">Does it work?</a>
+  <a class="plain" href="#support">Support</a>
+  <a class="btn small" href="app/">Open the globe</a>
 </header>
 
-
-<div id="sheethead">
-  <button data-sheet="left" aria-selected="true">Controls</button>
-  <button data-sheet="right" aria-selected="false">Report</button>
-  <button id="sheettoggle" aria-label="Collapse or expand the panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+<main>
+<div class="wrap hero">
+  <div>
+    <h1>Earthquake risk should not be <span>specialist knowledge.</span></h1>
+  </div>
+  <aside>
+    <p class="lede">SeismoSphere AI is a free 3D globe that turns <b>127 years of earthquake records</b> and <b>13,696 mapped faults</b> into a forecast you can read in a minute. No account, no ads, nothing to install.</p>
+    <div class="cta">
+      <a class="btn" href="app/">Open the globe <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+      <a class="btn line" href="#support">Tip $5</a>
+    </div>
+  </aside>
 </div>
 
-<aside class="panel" id="left" aria-label="Controls">
-  <div class="scroll" id="tab-forecast">
-    <section>
-      <h2>Forecast question</h2>
-      <p class="note">Probability of <b>at least one</b> shallow earthquake of the chosen size, within the chosen distance of each point, during the chosen period.</p>
-      <div class="row"><label for="f-mag">Magnitude ≥</label><input id="f-mag" type="range" min="5" max="8.5" step="0.1" value="6"><output id="f-mag-o">6.0</output></div>
-      <div class="row"><label>Within</label><div class="seg" id="f-rad"><button data-v="50">50</button><button data-v="100" aria-pressed="true">100</button><button data-v="200">200</button><button data-v="300">300 km</button></div></div>
-      <div class="row"><label>Next</label><div class="seg" id="f-hor"><button data-v="1">1</button><button data-v="5">5</button><button data-v="10">10</button><button data-v="30" aria-pressed="true">30</button><button data-v="50">50 yr</button></div></div>
-    </section>
-    <section>
-      <h2>Map layer</h2>
-      <div class="row"><label for="f-layer">Show</label><select id="f-layer">
-        <option value="model">ML forecast (catalog + faults)</option>
-        <option value="reference">Reference: smoothed seismicity only</option>
-        <option value="ratio">ML ÷ reference (where they differ)</option>
-        <option value="b">Local b-value</option>
-      </select></div>
-      <div class="row"><label for="f-op">Opacity</label><input id="f-op" type="range" min="0.2" max="1" step="0.05" value="0.85"><output id="f-op-o">85%</output></div>
-    </section>
-    <section>
-      <h2>Large cities, ranked for this question</h2>
-      <table id="f-cities"><thead><tr><th>City</th><th class="n">Pop.</th><th class="n">Prob.</th></tr></thead><tbody></tbody></table>
-      <p class="note">Cities above 1 million people. Click a row to fly there.</p>
-    </section>
-    <section>
-      <h2>Export</h2>
-      <div class="btns"><button class="btn" id="x-csv">Forecast grid (CSV)</button><button class="btn" id="x-geo">Hazard cells (GeoJSON)</button></div>
-      <p class="note">Exports use the current magnitude, distance and period.</p>
-    </section>
-  </div>
-
-  <div class="scroll" id="tab-catalog" hidden>
-    <section>
-      <h2>Historical catalog</h2>
-      <p class="note" id="c-count"></p>
-      <div class="row"><label for="c-mag">Magnitude ≥</label><input id="c-mag" type="range" min="5" max="8" step="0.1" value="5.5"><output id="c-mag-o">5.5</output></div>
-      <div class="row"><label for="c-y0">From year</label><input id="c-y0" type="range" min="1900" max="2026" step="1" value="1973"><output id="c-y0-o">1973</output></div>
-      <div class="row"><label for="c-y1">To year</label><input id="c-y1" type="range" min="1900" max="2027" step="1" value="2027"><output id="c-y1-o">2026</output></div>
-      <div class="row"><label for="c-dep">Depth ≤</label><input id="c-dep" type="range" min="20" max="700" step="10" value="700"><output id="c-dep-o">700 km</output></div>
-      <div class="row"><label for="c-col">Color by</label><select id="c-col"><option value="depth">Depth</option><option value="mag">Magnitude</option><option value="age">Year</option></select></div>
-      <label class="chk"><input type="checkbox" id="c-main"> Mainshocks only (hide aftershock clusters)</label>
-      <div class="btns"><button class="btn primary" id="c-play">▶ Play through time</button></div>
-    </section>
-    <section>
-      <h2>Earthquakes per year (current filter)</h2>
-      <div id="c-hist"></div>
-      <p class="note">Before 1973 the catalog only holds M ≥ 6.5, so earlier years look quieter than they were.</p>
-    </section>
-    <section>
-      <h2>Largest in view</h2>
-      <table id="c-top"><tbody></tbody></table>
-    </section>
-  </div>
-
-  <div class="scroll" id="tab-scenario" hidden>
-    <section>
-      <h2>Shaking scenario</h2>
-      <p class="note">Click the globe to place an epicenter, or pick a recent event below. The rings show estimated shaking intensity.</p>
-      <div class="row"><label for="s-mag">Magnitude</label><input id="s-mag" type="range" min="5" max="9.2" step="0.1" value="7"><output id="s-mag-o">7.0</output></div>
-      <div class="row"><label for="s-dep">Depth</label><input id="s-dep" type="range" min="5" max="150" step="5" value="15"><output id="s-dep-o">15 km</output></div>
-    </section>
-    <section>
-      <h2>Recent earthquakes · live from USGS</h2>
-      <table id="s-live"><tbody><tr><td class="note">Loading the past week of M ≥ 4.5 events…</td></tr></tbody></table>
-    </section>
-    <section>
-      <h2>Largest on record</h2>
-      <table id="s-big"><tbody></tbody></table>
-    </section>
-  </div>
-
-  <div class="scroll" id="tab-model" hidden></div>
-</aside>
-
-<aside class="panel" id="right" aria-label="Report">
-  <div class="scroll" id="report">
-    <div class="empty">
-      <h3>Click anywhere on the globe</h3>
-      <p>You get a report for that spot:</p>
-      <ol>
-        <li>the forecast probability and how it changes with magnitude</li>
-        <li>what the historical catalog recorded nearby</li>
-        <li>the closest mapped active faults and plate boundary</li>
-      </ol>
-      <p class="note">Drag to rotate, scroll or pinch to zoom.</p>
+<div class="drum">
+  <div class="wrap">
+    <svg id="drum" role="img" aria-label="Every magnitude 6.5 or larger earthquake since 1900, drawn as bursts on one line per decade."></svg>
+    <div class="cap">
+      <b>The record</b>
+      <p>Every earthquake of magnitude 6.5 or larger since 1900, as catalogued by the USGS: <span id="drumcount">4,738</span> of them, one line per decade, read left to right. Taller bursts are larger earthquakes, and the largest are marked in red. This is the same record the forecast learns from.</p>
     </div>
   </div>
-</aside>
-
-<div id="dock">
-  <div id="dockrow">
-    <div id="legend"></div>
-    <button id="layerbtn" aria-expanded="false" aria-controls="layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>Layers</button>
-  </div>
-  <div id="layers">
-    <label class="chk"><input type="checkbox" data-layer="hazard" checked> Forecast</label>
-    <label class="chk"><input type="checkbox" data-layer="quakes"> Earthquakes</label>
-    <label class="chk"><input type="checkbox" data-layer="live" checked> Live (past week)</label>
-    <label class="chk"><input type="checkbox" data-layer="faults" checked> Active faults</label>
-    <label class="chk"><input type="checkbox" data-layer="plates"> Plate boundaries</label>
-    <label class="chk"><input type="checkbox" data-layer="borders" checked> Borders</label>
-    <label class="chk"><input type="checkbox" data-layer="labels" checked> Cities</label>
-  </div>
 </div>
-<div id="tip" hidden></div>
-<div id="loading"><img src="assets/logo.png" alt="" width="84" height="84"><b>SeismoSphere <em>AI</em></b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
 
-<script type="module" src="src/app.js"></script>
+<section class="band" id="why">
+  <div class="wrap">
+    <div class="label"><b>Why it exists</b></div>
+    <div>
+      <p class="pledge">This project was created for the good of mankind: to spread access to information to everyone.</p>
+      <div class="prose">
+        <p>Nobody can say when an earthquake will strike. But <b>where they tend to strike, and how often, is one of the better-understood things in earth science.</b> A century of instrument records and decades of fault mapping say a great deal about which places should expect strong shaking within a lifetime.</p>
+        <p>Most of that knowledge sits in journals, agency reports and software written for people with a seismology degree. The people who could use it are a much larger group: a teacher building a lesson, a volunteer coordinator in a town beside a fault, a family deciding where to live, a student who just felt the ground move for the first time.</p>
+        <p>SeismoSphere AI takes public data and standard, published methods and puts the result where a phone can open it. You ask a plain question, such as <b>what is the chance of a magnitude 6 within 100 km of here in the next 30 years</b>, and get a number, the evidence behind it and an account of how far to trust it.</p>
+        <p>Knowing your risk is not the same as being safe. It is where preparation starts, and it should not depend on who you are or what you can pay.</p>
+      </div>
+      <dl class="terms">
+        <div><dt>Free to use</dt><dd>Every feature, for everyone. Nothing is held back for paying users, because there are none.</dd></div>
+        <div><dt>No account, no ads, no analytics</dt><dd>Open the page and use it. The project collects nothing about you.</dd></div>
+        <div><dt>Open code and open data</dt><dd>The model, the pipeline that builds it and every dataset are public. Results can be exported and checked.</dd></div>
+        <div><dt>Clear about its limits</dt><dd>The test results and the weak spots are published next to the forecast.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="tools">
+  <div class="wrap">
+    <div class="label"><b>What you can do</b>Four views of one globe</div>
+    <div>
+      <h2>Ask a question about any place on Earth.</h2>
+      <div class="tool">
+        <div>
+          <h3>Forecast</h3>
+          <p>Pick a magnitude, a distance and a number of years. The globe colors every place by the chance of at least one such earthquake. Click anywhere for a report: the probability, how it changes with magnitude, what the record shows nearby and which mapped faults are closest.</p>
+          <p class="who">For planners ranking cities, and anyone asking "what about where I live?"</p>
+        </div>
+        <figure><img src="assets/shot-forecast.jpg" width="2040" height="1230" loading="lazy" alt="The forecast view: a globe colored by earthquake probability, with a location report for Santiago, Chile."></figure>
+      </div>
+      <div class="tool">
+        <div>
+          <h3>Scenario</h3>
+          <p>Place a hypothetical earthquake, or pick a real one from the past week's live USGS feed. You get rings of estimated shaking intensity, the cities inside each ring with their populations, and the odds of aftershocks over the next day, week and month.</p>
+          <p class="who">For exercise planning, first-hour situational awareness and classroom what-ifs.</p>
+        </div>
+        <figure><img src="assets/shot-scenario.jpg" width="2040" height="1230" loading="lazy" alt="The scenario view: shaking intensity rings around a magnitude 7.4 earthquake near Istanbul, with a table of affected cities."></figure>
+      </div>
+      <div class="tool">
+        <div>
+          <h3>Catalog</h3>
+          <p>92,242 earthquakes on the globe at once. Filter by magnitude, year and depth, hide aftershock clusters, or press play and watch 1973 to today unfold. The plate boundaries draw themselves.</p>
+          <p class="who">For students meeting plate tectonics, and researchers who want a fast look at a region.</p>
+        </div>
+        <figure><img src="assets/shot-catalog.jpg" width="2040" height="1230" loading="lazy" alt="The catalog view: thousands of earthquakes around Japan colored by depth, tracing the subduction zones."></figure>
+      </div>
+      <div class="tool text">
+        <div>
+          <h3>Model</h3>
+          <p>How the forecast is built, what it was tested against, which inputs matter most and where it is weakest. There is a short glossary for anyone new to magnitudes, b-values and intensity scales, and CSV and GeoJSON exports for anyone who wants the numbers.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="people">
+  <div class="wrap">
+    <div class="label"><b>Who it is for</b></div>
+    <div>
+      <h2>Built for three kinds of people, usable by anyone.</h2>
+      <div class="people">
+        <div><h3>Emergency planners</h3><p>Rank cities by long-term probability, sketch a shaking footprint and an exposure count for a scenario in seconds, and export the cells for a GIS. It is a starting point for a conversation and does not replace an official assessment.</p></div>
+        <div><h3>Scientists</h3><p>A gridded rate forecast with local b-values, magnitude-frequency plots against the observed record, a documented pseudo-prospective test and a reproducible pipeline to rebuild or extend it.</p></div>
+        <div><h3>Students and teachers</h3><p>Rotate the planet, play a century of earthquakes, see faults and plate boundaries line up, then try a magnitude 7 under a city of your choice. Each term is explained in plain words.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="evidence">
+  <div class="wrap">
+    <div class="label"><b>Does it work?</b>Tested on a decade it never saw</div>
+    <div>
+      <h2>It beats the standard method by a modest margin, and says so.</h2>
+      <div class="prose">
+        <p>The model was trained only on data from before 2016, then scored against the earthquakes of 2016 to 2026. The yardstick is a well-tuned smoothed-seismicity map, the common baseline in the field, which knows nothing about faults.</p>
+      </div>
+      <div class="tablewrap" style="margin-top:26px">
+        <table>
+          <thead><tr><th>Test earthquakes, 2016–2026</th><th class="n">Events</th><th class="n">Gain over baseline</th></tr></thead>
+          <tbody>
+            <tr class="lead"><td>M ≥ 5 mainshocks</td><td class="n">5,778</td><td class="n">+0.083 ± 0.012</td></tr>
+            <tr><td>M ≥ 5, aftershocks included</td><td class="n">14,582</td><td class="n">+0.058 ± 0.007</td></tr>
+            <tr><td>M ≥ 6</td><td class="n">1,018</td><td class="n">+0.045 ± 0.025</td></tr>
+            <tr><td>M ≥ 7</td><td class="n">99</td><td class="n">+0.029 ± 0.059</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose" style="margin-top:22px">
+        <p>Gain is information gain per earthquake, with a 95% interval. In plain terms: each test earthquake was about <b>9% more likely</b> under this forecast than under the baseline, and about <b>13 times more likely</b> than under a map that treats everywhere alike. It predicted 5,732 mainshocks for the decade and 5,778 happened.</p>
+      </div>
+      <ul class="limits">
+        <li><b>It forecasts long-term rates.</b> It does not predict individual earthquakes, and no method can.</li>
+        <li><b>The edge for magnitude 7 and above is not statistically clear.</b> Only 99 occurred in the test decade.</li>
+        <li><b>About fifty years of dense records is short.</b> A fault that breaks every few centuries can look quiet, and the map will be too low there.</li>
+        <li><b>Shaking estimates are first-order.</b> They assume a point source on average ground and can be off by an intensity unit or more.</li>
+        <li><b>It is a research and teaching tool.</b> For real decisions use your national hazard model, and for real events use USGS ShakeMap and PAGER.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="sources">
+  <div class="wrap">
+    <div class="label"><b>Built on public work</b></div>
+    <div>
+      <h2>None of this exists without people who share their data.</h2>
+      <ul class="sources">
+        <li><b>Earthquakes.</b> <a href="https://earthquake.usgs.gov/earthquakes/search/" rel="noopener">USGS ComCat</a>, 297,016 events from 1900 to today, and the live feed.</li>
+        <li><b>Active faults.</b> <a href="https://github.com/GEMScienceTools/gem-global-active-faults" rel="noopener">GEM Global Active Faults</a>, Styron &amp; Pagani 2020, CC BY-SA 4.0.</li>
+        <li><b>Plate boundaries.</b> Bird 2003, the PB2002 model.</li>
+        <li><b>Shaking intensity.</b> Allen, Wald &amp; Worden 2012.</li>
+        <li><b>Aftershocks.</b> Reasenberg &amp; Jones 1989.</li>
+        <li><b>Places.</b> GeoNames (CC BY 4.0) and Natural Earth.</li>
+        <li><b>Code.</b> <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">github.com/garrygill/SeismoSphere-AI</a>, including the pipeline that retrains the model.</li>
+        <li><b>Rendering.</b> three.js, MIT licence.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band support" id="support">
+  <div class="wrap">
+    <div class="label"><b>Support</b></div>
+    <div>
+      <h2>Free for everyone. Kept going by people who chip in.</h2>
+      <div class="prose">
+        <p>SeismoSphere AI will stay free whether or not anyone pays. If it taught you something or saved you time, a <b>$5 tip</b> helps cover the hours it takes to refresh the catalog, retrain and re-test the model, and keep the site working on every kind of device.</p>
+      </div>
+      <div class="tip">
+        <a class="btn hot" id="tipbtn" href="#support" data-url="">Tip $5</a>
+        <small id="tipnote">One-time payment. A tip is a thank-you, not a tax-deductible donation, and it unlocks nothing: everyone gets the same tool.</small>
+      </div>
+      <div class="prose" style="margin-top:28px">
+        <p>Money is not the only way to help. Share the globe with a teacher, report a mistake, or improve the code on <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">GitHub</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><a class="mark" href="./" style="font-size:17px"><img src="assets/logo.png" alt="" width="26" height="26"><span>SeismoSphere <em>AI</em></span></a></div>
+    <div>
+      <p>SeismoSphere AI is a statistical forecast for education and research. It cannot predict earthquakes and is not a substitute for official hazard assessments, building codes or emergency alerts. In an emergency, follow your local authorities.</p>
+      <nav><a href="app/">Open the globe</a><a href="#why">Why it exists</a><a href="#evidence">Test results</a><a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">Source code</a></nav>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Tip button: set data-url on #tipbtn to the payment link. Every "Tip $5" link on the page follows it.
+(function () {
+  var btn = document.getElementById("tipbtn"), url = btn.getAttribute("data-url");
+  if (url) { btn.href = url; btn.rel = "noopener"; }
+})();
+
+// The drum record: one trace per decade, a damped burst for every M>=6.5 earthquake since 1900.
+(function () {
+  var svg = document.getElementById("drum"), NS = "http://www.w3.org/2000/svg", data = null;
+  function rng(seed) { return function () { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+  function el(name, attrs, text) { var e = document.createElementNS(NS, name); for (var k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.appendChild(e); return e; }
+  function draw() {
+    if (!data) return;
+    var W = Math.max(320, Math.round(svg.getBoundingClientRect().width)), narrow = W < 640;
+    var L = narrow ? 40 : 58, R = 6, gap = narrow ? 26 : 36, top = narrow ? 30 : 46, rows = 13, H = top + rows * gap + 6;
+    var span = W - L - R, now = data[data.length - 1][0], amp0 = narrow ? 1.5 : 2.1, cap = gap * 1.45, sc = Math.max(0.3, Math.min(1, span / 1100));
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("height", H);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var notes = { "1960.39": "1960 Chile M9.5", "1964.24": "1964 Alaska M9.2", "2004.99": "2004 Sumatra M9.1", "2011.19": "2011 Tōhoku M9.1" };
+    for (var r = 0; r < rows; r++) {
+      var y0 = 1900 + r * 10, yb = top + r * gap + gap / 2, rand = rng(r + 7);
+      var n = Math.floor(span * (Math.min(now, y0 + 10) - y0) / 10), ys = new Float32Array(n + 1), hot = new Float32Array(n + 1);
+      for (var i = 0; i <= n; i++) ys[i] = (rand() - 0.5) * 1.1;
+      for (var k = 0; k < data.length; k++) {
+        var t = data[k][0], m = data[k][1];
+        if (t < y0 || t >= y0 + 10) continue;
+        var x = Math.floor((t - y0) / 10 * span), a = Math.min(cap, amp0 * Math.pow(2, (m - 6.5) * 1.5)), tau = (1.6 + (m - 6.5) * 4.2) * sc, ph = rand() * 6.28, len = Math.ceil(tau * 5);
+        for (var d = 0; d <= len && x + d <= n; d++) {
+          var v = a * Math.exp(-d / tau) * Math.sin(d * 2.3 / Math.sqrt(sc) + ph) * (d === 0 ? 0.5 : 1);
+          ys[x + d] += v; if (m >= 8.5) hot[x + d] = 1;
+        }
+        var key = t.toFixed(2);
+        if (notes[key]) {
+          var tx = L + x, anchor = tx > W - 150 ? "end" : "start";
+          el("line", { x1: tx, x2: tx, y1: yb - Math.min(a, gap * 1.2) - 2, y2: yb - gap * 1.25, stroke: "#e8431a", "stroke-width": 1 });
+          el("text", { x: tx + (anchor === "end" ? -5 : 5), y: yb - gap * 1.25 + 4, "text-anchor": anchor, class: "big" }, narrow ? notes[key].replace(/ M.*/, "") : notes[key]);
+        }
+      }
+      var p = "", ph2 = "", on = false;
+      for (i = 0; i <= n; i++) {
+        var pt = (L + i) + " " + (yb - ys[i]).toFixed(1);
+        p += (i ? "L" : "M") + pt;
+        if (hot[i]) { ph2 += (on ? "L" : "M") + pt; on = true; } else on = false;
+      }
+      el("text", { x: L - 8, y: yb + 4, "text-anchor": "end" }, narrow ? String(y0).slice(2) + "s" : y0 + "s");
+      el("path", { d: p, fill: "none", stroke: "#12171a", "stroke-width": 0.9, "stroke-linejoin": "round" });
+      if (ph2) el("path", { d: ph2, fill: "none", stroke: "#e8431a", "stroke-width": 1.4, "stroke-linejoin": "round" });
+      if (r === rows - 1) el("text", { x: Math.min(L + n + 6, W - 2), y: yb + 4, "text-anchor": L + n + 50 > W ? "end" : "start", class: "big", dy: L + n + 50 > W ? -9 : 0 }, "today");
+    }
+    for (var q = 0; q <= 10; q += narrow ? 5 : 1) {
+      var qx = L + span * q / 10;
+      el("line", { x1: qx, x2: qx, y1: top - 16, y2: top - 10, stroke: "#7d898e", "stroke-width": 1 });
+      el("text", { x: qx, y: top - 21, "text-anchor": q === 10 ? "end" : q ? "middle" : "start" }, q === 0 ? "yr 0" : "+" + q);
+    }
+  }
+  fetch("assets/drum.json").then(function (r) { return r.json(); }).then(function (d) {
+    data = d; document.getElementById("drumcount").textContent = d.length.toLocaleString("en-US"); draw();
+    var t; window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(draw, 120); });
+  }).catch(function () { svg.remove(); });
+})();
+</script>
 </body>
 </html>

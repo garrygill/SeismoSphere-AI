@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SeismoSphere AI · Global Earthquake Forecast</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="description" content="Interactive 3D globe with a machine-learned spatial earthquake forecast, the historical catalog, mapped active faults and shaking scenarios.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+/* Layout: the globe is the page. Two instrument panels float over it (controls left, report right);
+   on narrow screens they become one bottom sheet. Single dark theme on purpose: the globe reads against night. */
+:root {
+  color-scheme: dark;
+  --bg: #070b10;
+  --panel: rgba(13, 19, 27, .92);
+  --panel-solid: #0d131b;
+  --raise: #151e29;
+  --line: #233040;
+  --fg: #dbe4ec;
+  --dim: #8496a8;
+  --faint: #56677a;
+  --accent: #58c4dd;
+  --accent-ink: #04222b;
+  --warn: #f2b84b;
+  --danger: #ef5f4c;
+  --brand: #ff5a1f;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --top: 52px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+
+#stage { position: fixed; inset: 0; }
+#globe { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#globe.dragging { cursor: grabbing; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#labels span { position: absolute; transform: translate(8px, -50%); font: 500 11px var(--cond); letter-spacing: .02em; color: #c5d2de; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: nowrap; }
+#labels span::before { content: ""; position: absolute; left: -10px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: #c5d2de; }
+
+header { position: fixed; z-index: 5; inset: 0 0 auto 0; height: var(--top); display: flex; align-items: center; gap: 14px;
+  padding: 0 max(14px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(#070b10 30%, rgba(7, 11, 16, 0)); }
+.brand { color: inherit; text-decoration: none; font: 600 19px var(--sans); letter-spacing: -.01em; white-space: nowrap; display: flex; align-items: center; gap: 9px; }
+.brand img { display: block; }
+.brand em, #loading em { color: var(--brand); font-style: italic; }
+.brand small { font: 400 12px var(--sans); letter-spacing: 0; color: var(--dim); margin-left: 2px; }
+nav { display: flex; gap: 2px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+nav button { border: 0; background: none; padding: 5px 13px; border-radius: 5px; color: var(--dim); cursor: pointer; font-weight: 500; }
+nav button:hover { color: var(--fg); }
+nav button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+.search { position: relative; margin-left: auto; width: 230px; }
+.search input { width: 100%; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.search ul { position: absolute; z-index: 9; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; }
+.search li { padding: 5px 8px; border-radius: 5px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.search li:hover, .search li.on { background: var(--raise); }
+.search li i { font-style: normal; color: var(--faint); font: 12px var(--mono); }
+
+.panel { position: fixed; z-index: 4; top: calc(var(--top) + 4px); bottom: 14px; width: 348px; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(8px); overflow: hidden; }
+#left { left: max(14px, env(safe-area-inset-left, 0px)); }
+#right { right: max(14px, env(safe-area-inset-right, 0px)); width: 372px; }
+.scroll { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+h2 { font: 600 12px var(--cond); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; }
+h3 { font: 600 15px var(--sans); margin: 0 0 4px; text-wrap: balance; }
+p { margin: 0; }
+.note { color: var(--dim); font-size: 12.5px; }
+.note b { color: var(--fg); font-weight: 500; }
+section { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row > label { flex: 0 0 104px; color: var(--dim); font-size: 13px; }
+.row > output { flex: 0 0 62px; text-align: right; font: 500 13px var(--mono); }
+.row > input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+select, .btn { background: var(--raise); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; cursor: pointer; }
+.row > select { flex: 1; min-width: 0; }
+.btn:hover, select:hover { border-color: var(--faint); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg { display: flex; flex: 1; background: var(--raise); border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
+.seg button { flex: 1; border: 0; background: none; border-radius: 5px; padding: 3px 4px; cursor: pointer; color: var(--dim); font: 500 12.5px var(--mono); }
+.seg button[aria-pressed="true"] { background: var(--line); color: var(--fg); }
+.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+.chk input { accent-color: var(--accent); }
+.chk i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+
+.big { font: 500 34px/1 var(--mono); letter-spacing: -.02em; }
+.big small { font: 400 13px var(--sans); color: var(--dim); letter-spacing: 0; margin-left: 6px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; margin: 0; }
+.kv dt { color: var(--dim); }
+.kv dd { margin: 0; text-align: right; white-space: nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font: 600 11px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 3px 6px 3px 0; }
+td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); vertical-align: top; }
+td.n, th.n { text-align: right; font-family: var(--mono); padding: 4px 0 4px 12px; white-space: nowrap; }
+td.m { font: 600 12.5px var(--mono); white-space: nowrap; padding-right: 12px; }
+tr.pick { cursor: pointer; }
+tr.pick:hover td { background: var(--raise); }
+.chip { display: inline-block; min-width: 30px; text-align: center; padding: 1px 6px; border-radius: 4px; font: 600 12px var(--mono); color: #10151b; }
+.chart { width: 100%; height: auto; display: block; }
+.chart text { font: 10px var(--mono); fill: var(--dim); }
+.chart .ax { stroke: var(--line); stroke-width: 1; fill: none; }
+.chart .grid { stroke: var(--line); stroke-width: .5; opacity: .6; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); }
+.key span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+.bar { display: grid; grid-template-columns: 148px 1fr 44px; gap: 8px; align-items: center; font-size: 12px; }
+.bar div { height: 8px; background: var(--raise); border-radius: 3px; overflow: hidden; }
+.bar div i { display: block; height: 100%; background: var(--accent); }
+.bar span:last-child { text-align: right; font-family: var(--mono); color: var(--dim); }
+.callout { border-left: 2px solid var(--warn); padding: 2px 0 2px 12px; color: var(--dim); font-size: 12.5px; }
+.empty { color: var(--dim); display: flex; flex-direction: column; gap: 10px; }
+.empty ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+
+#dock { position: fixed; z-index: 3; left: 376px; right: 400px; bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+#dock > * { pointer-events: auto; }
+#layers { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; backdrop-filter: blur(8px); }
+#legend { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; min-width: 300px; max-width: 100%; backdrop-filter: blur(8px); }
+#legend .t { font-size: 12px; color: var(--dim); margin-bottom: 5px; }
+#legend .ramp { height: 9px; border-radius: 3px; }
+#legend .ticks { display: flex; justify-content: space-between; font: 10.5px var(--mono); color: var(--dim); margin-top: 3px; }
+#tip { position: fixed; z-index: 6; pointer-events: none; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: 12px var(--mono); white-space: nowrap; }
+#status { font: 12px var(--mono); color: var(--dim); display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#status i { flex: none; }
+@media (max-width: 1380px) { #status { display: none; } }
+#status i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+#status.on i { background: var(--danger); box-shadow: 0 0 0 3px rgba(239, 95, 76, .25); }
+#loading { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 10px; text-align: center; background: var(--bg); }
+#loading img { margin: 0 auto; }
+#loading b { font: 600 24px var(--sans); letter-spacing: -.01em; }
+#loading span { color: var(--dim); font: 12px var(--mono); }
+
+#sheethead, #searchbtn, #layerbtn { display: none; }
+#dockrow { display: contents; }
+
+/* Narrow screens: one collapsible bottom sheet (peek / half / full), layers and search tucked behind buttons. */
+@media (max-width: 1080px) {
+  :root { --top: 54px; --sheet: 46vh; --head: 58px; }
+  .brand small, .brand span, #status { display: none; }
+  header { gap: 8px; }
+  nav { flex: 1; min-width: 0; }
+  nav button { flex: 1; padding: 9px 4px; font-size: 13.5px; }
+  #searchbtn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; }
+  #searchbtn svg { width: 18px; height: 18px; }
+  .search { display: none; position: absolute; top: 100%; left: max(14px, env(safe-area-inset-left, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); width: auto; margin: 0; }
+  body.search-open .search { display: block; }
+  .search input { padding: 11px 12px; font-size: 16px; }
+  .search li { padding: 10px; }
+
+  .panel { top: auto; left: 0 !important; right: 0 !important; bottom: 0; width: auto !important; height: var(--sheet); max-height: calc(100% - var(--top) - 6px);
+    border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding-top: var(--head); padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--panel-solid); backdrop-filter: none; transition: height .24s cubic-bezier(.2, .8, .2, 1); }
+  body[data-sheet="left"] #right, body[data-sheet="right"] #left { display: none; }
+  body[data-size="peek"] .panel .scroll { visibility: hidden; }
+  .scroll { padding: 14px max(16px, env(safe-area-inset-right, 0px)) 22px max(16px, env(safe-area-inset-left, 0px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+  #sheethead { display: flex; align-items: flex-end; position: fixed; z-index: 5; left: 0; right: 0; bottom: calc(min(var(--sheet), 100% - var(--top) - 6px) - var(--head)); height: var(--head);
+    padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+    transition: bottom .24s cubic-bezier(.2, .8, .2, 1); }
+  #sheethead::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--faint); }
+  #sheethead button { border: 0; background: none; height: 42px; color: var(--dim); font: 600 12.5px var(--cond); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+  #sheethead button[data-sheet] { flex: 1; }
+  #sheethead button[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+  #sheettoggle { flex: none; width: 48px; display: grid; place-items: center; }
+  #sheettoggle svg { width: 18px; height: 18px; transition: transform .2s; }
+  body[data-size="peek"] #sheettoggle svg { transform: rotate(180deg); }
+  body.dragging .panel, body.dragging #sheethead, body.dragging #dock { transition: none; }
+
+  #dock { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: calc(min(var(--sheet), 100% - var(--top) - 6px) + 8px); align-items: stretch; gap: 6px;
+    transition: bottom .24s cubic-bezier(.2, .8, .2, 1), opacity .15s; }
+  body[data-size="full"] #dock { opacity: 0; pointer-events: none; }
+  body[data-size="full"] #dock > * { pointer-events: none; }
+  #dockrow { display: flex; align-items: stretch; gap: 6px; }
+  #legend { min-width: 0; flex: 1; padding: 6px 10px; }
+  #legend .t { font-size: 11px; line-height: 1.3; margin-bottom: 4px; }
+  #legend .ticks { font-size: 10px; }
+  #layerbtn { display: flex; align-items: center; gap: 6px; flex: none; padding: 0 12px; min-height: 44px; border-radius: 10px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; font-weight: 500; }
+  #layerbtn svg { width: 16px; height: 16px; }
+  #layerbtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  #layers { display: none; order: -1; align-self: flex-end; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 4px 6px; background: var(--panel-solid); }
+  body.layers-open #layers { display: flex; }
+  #layers .chk { padding: 9px 10px; font-size: 14px; }
+
+  /* touch-sized controls */
+  .row > label { flex-basis: 96px; }
+  .row > input[type=range] { height: 34px; }
+  .seg button { padding: 9px 4px; font-size: 13px; }
+  select, .btn { padding: 10px 12px; font-size: 16px; }
+  .btn { font-size: 14px; }
+  .chk { padding: 6px 0; }
+  .chk input { width: 18px; height: 18px; }
+  td { padding-top: 8px; padding-bottom: 8px; }
+  td.n, th.n { padding-top: 8px; padding-bottom: 8px; }
+  #labels span { font-size: 10.5px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body data-sheet="left" data-size="half">
+<div id="stage">
+  <canvas id="globe" aria-label="Interactive 3D globe. Drag to rotate, scroll or pinch to zoom, click to inspect a location."></canvas>
+  <div id="labels"></div>
+</div>
+
+<header>
+  <a class="brand" href="../" title="About SeismoSphere AI"><img src="../assets/logo.png" alt="SeismoSphere AI home" width="30" height="30"><span>SeismoSphere <em>AI</em></span><small>Global earthquake forecast</small></a>
+  <nav role="tablist" aria-label="Mode">
+    <button role="tab" data-tab="forecast" aria-selected="true">Forecast</button>
+    <button role="tab" data-tab="catalog" aria-selected="false">Catalog</button>
+    <button role="tab" data-tab="scenario" aria-selected="false">Scenario</button>
+    <button role="tab" data-tab="model" aria-selected="false">Model</button>
+  </nav>
+  <div id="status"><i></i><span>Connecting to USGS live feed…</span></div>
+  <button id="searchbtn" aria-label="Find a city" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+  <div class="search">
+    <input id="q" type="search" placeholder="Find a city…" autocomplete="off" aria-label="Find a city">
+    <ul id="qlist" hidden></ul>
+  </div>
+</header>
+
+
+<div id="sheethead">
+  <button data-sheet="left" aria-selected="true">Controls</button>
+  <button data-sheet="right" aria-selected="false">Report</button>
+  <button id="sheettoggle" aria-label="Collapse or expand the panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+</div>
+
+<aside class="panel" id="left" aria-label="Controls">
+  <div class="scroll" id="tab-forecast">
+    <section>
+      <h2>Forecast question</h2>
+      <p class="note">Probability of <b>at least one</b> shallow earthquake of the chosen size, within the chosen distance of each point, during the chosen period.</p>
+      <div class="row"><label for="f-mag">Magnitude ≥</label><input id="f-mag" type="range" min="5" max="8.5" step="0.1" value="6"><output id="f-mag-o">6.0</output></div>
+      <div class="row"><label>Within</label><div class="seg" id="f-rad"><button data-v="50">50</button><button data-v="100" aria-pressed="true">100</button><button data-v="200">200</button><button data-v="300">300 km</button></div></div>
+      <div class="row"><label>Next</label><div class="seg" id="f-hor"><button data-v="1">1</button><button data-v="5">5</button><button data-v="10">10</button><button data-v="30" aria-pressed="true">30</button><button data-v="50">50 yr</button></div></div>
+    </section>
+    <section>
+      <h2>Map layer</h2>
+      <div class="row"><label for="f-layer">Show</label><select id="f-layer">
+        <option value="model">ML forecast (catalog + faults)</option>
+        <option value="reference">Reference: smoothed seismicity only</option>
+        <option value="ratio">ML ÷ reference (where they differ)</option>
+        <option value="b">Local b-value</option>
+      </select></div>
+      <div class="row"><label for="f-op">Opacity</label><input id="f-op" type="range" min="0.2" max="1" step="0.05" value="0.85"><output id="f-op-o">85%</output></div>
+    </section>
+    <section>
+      <h2>Large cities, ranked for this question</h2>
+      <table id="f-cities"><thead><tr><th>City</th><th class="n">Pop.</th><th class="n">Prob.</th></tr></thead><tbody></tbody></table>
+      <p class="note">Cities above 1 million people. Click a row to fly there.</p>
+    </section>
+    <section>
+      <h2>Export</h2>
+      <div class="btns"><button class="btn" id="x-csv">Forecast grid (CSV)</button><button class="btn" id="x-geo">Hazard cells (GeoJSON)</button></div>
+      <p class="note">Exports use the current magnitude, distance and period.</p>
+    </section>
+  </div>
+
+  <div class="scroll" id="tab-catalog" hidden>
+    <section>
+      <h2>Historical catalog</h2>
+      <p class="note" id="c-count"></p>
+      <div class="row"><label for="c-mag">Magnitude ≥</label><input id="c-mag" type="range" min="5" max="8" step="0.1" value="5.5"><output id="c-mag-o">5.5</output></div>
+      <div class="row"><label for="c-y0">From year</label><input id="c-y0" type="range" min="1900" max="2026" step="1" value="1973"><output id="c-y0-o">1973</output></div>
+      <div class="row"><label for="c-y1">To year</label><input id="c-y1" type="range" min="1900" max="2027" step="1" value="2027"><output id="c-y1-o">2026</output></div>
+      <div class="row"><label for="c-dep">Depth ≤</label><input id="c-dep" type="range" min="20" max="700" step="10" value="700"><output id="c-dep-o">700 km</output></div>
+      <div class="row"><label for="c-col">Color by</label><select id="c-col"><option value="depth">Depth</option><option value="mag">Magnitude</option><option value="age">Year</option></select></div>
+      <label class="chk"><input type="checkbox" id="c-main"> Mainshocks only (hide aftershock clusters)</label>
+      <div class="btns"><button class="btn primary" id="c-play">▶ Play through time</button></div>
+    </section>
+    <section>
+      <h2>Earthquakes per year (current filter)</h2>
+      <div id="c-hist"></div>
+      <p class="note">Before 1973 the catalog only holds M ≥ 6.5, so earlier years look quieter than they were.</p>
+    </section>
+    <section>
+      <h2>Largest in view</h2>
+      <table id="c-top"><tbody></tbody></table>
+    </section>
+  </div>
+
+  <div class="scroll" id="tab-scenario" hidden>
+    <section>
+      <h2>Shaking scenario</h2>
+      <p class="note">Click the globe to place an epicenter, or pick a recent event below. The rings show estimated shaking intensity.</p>
+      <div class="row"><label for="s-mag">Magnitude</label><input id="s-mag" type="range" min="5" max="9.2" step="0.1" value="7"><output id="s-mag-o">7.0</output></div>
+      <div class="row"><label for="s-dep">Depth</label><input id="s-dep" type="range" min="5" max="150" step="5" value="15"><output id="s-dep-o">15 km</output></div>
+    </section>
+    <section>
+      <h2>Recent earthquakes · live from USGS</h2>
+      <table id="s-live"><tbody><tr><td class="note">Loading the past week of M ≥ 4.5 events…</td></tr></tbody></table>
+    </section>
+    <section>
+      <h2>Largest on record</h2>
+      <table id="s-big"><tbody></tbody></table>
+    </section>
+  </div>
+
+  <div class="scroll" id="tab-model" hidden></div>
+</aside>
+
+<aside class="panel" id="right" aria-label="Report">
+  <div class="scroll" id="report">
+    <div class="empty">
+      <h3>Click anywhere on the globe</h3>
+      <p>You get a report for that spot:</p>
+      <ol>
+        <li>the forecast probability and how it changes with magnitude</li>
+        <li>what the historical catalog recorded nearby</li>
+        <li>the closest mapped active faults and plate boundary</li>
+      </ol>
+      <p class="note">Drag to rotate, scroll or pinch to zoom.</p>
+    </div>
+  </div>
+</aside>
+
+<div id="dock">
+  <div id="dockrow">
+    <div id="legend"></div>
+    <button id="layerbtn" aria-expanded="false" aria-controls="layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>Layers</button>
+  </div>
+  <div id="layers">
+    <label class="chk"><input type="checkbox" data-layer="hazard" checked> Forecast</label>
+    <label class="chk"><input type="checkbox" data-layer="quakes"> Earthquakes</label>
+    <label class="chk"><input type="checkbox" data-layer="live" checked> Live (past week)</label>
+    <label class="chk"><input type="checkbox" data-layer="faults" checked> Active faults</label>
+    <label class="chk"><input type="checkbox" data-layer="plates"> Plate boundaries</label>
+    <label class="chk"><input type="checkbox" data-layer="borders" checked> Borders</label>
+    <label class="chk"><input type="checkbox" data-layer="labels" checked> Cities</label>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<div id="loading"><img src="../assets/logo.png" alt="" width="84" height="84"><b>SeismoSphere <em>AI</em></b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join(HERE, "raw")
 WORK = os.path.join(HERE, "work")
-WEB = os.path.join(HERE, "..", "docs", "data")
+WEB = os.path.join(HERE, "..", "docs", "app", "data")
 R_EARTH = 6371.0
 
 

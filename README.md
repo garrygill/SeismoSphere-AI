@@ -46,10 +46,10 @@ individual earthquakes and does not replace official hazard models, ShakeMap or 
 
 ## Run it
 
-The app is a static site in `docs/` with no build step.
+The site is static with no build step: the landing page is `docs/index.html` and the app is in `docs/app/`.
 
 ```sh
-cd docs && python3 -m http.server 8000   # then open http://localhost:8000
+cd docs && python3 -m http.server 8000   # landing page at http://localhost:8000, app at /app/
 ```
 
 ### Publish with GitHub Pages
