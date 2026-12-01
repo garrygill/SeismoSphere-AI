@@ -36,7 +36,7 @@ const S = {
   tab: "forecast", mag: 6, radius: 100, years: 30, layer: "model", opacity: 0.85,
   cat: { minMag: 5.5, y0: 1973, y1: 2027, maxDep: 700, mainOnly: false, color: "depth" },
   scen: { mag: 7, depth: 15, lon: null, lat: null, label: "", ageDays: 0 },
-  point: null, field: null, playing: null, live: [],
+  point: null, field: null, playing: null, live: [], showLive: true,
 };
 let globe, fc, cat, places, cities, faults, faultMeta, plates, plateMeta, model;
 
@@ -67,7 +67,10 @@ async function init() {
   colorQuakes(); applyCatalog(); updateForecast();
   buildModelTab(); buildBigList(); bindUI(); layout();
   window.addEventListener("resize", layout);
-  globe.on("click", ([lon, lat]) => S.tab === "scenario" ? setScenario(lon, lat) : inspect(lon, lat));
+  globe.on("click", ([lon, lat], e) => {
+    const ev = liveAt(e);
+    if (ev) openLive(ev); else if (S.tab === "scenario") setScenario(lon, lat); else inspect(lon, lat);
+  });
   globe.on("hover", hover);
   $("#loading").hidden = true;
   loadLive();
@@ -360,6 +363,28 @@ function renderScenario() {
 }
 
 // ---- live feed --------------------------------------------------------------------
+const liveSize = (ev) => 10 + (ev.mag - 4.5) * 9;
+const liveAge = (ev) => ev.age < 1 ? Math.round(ev.age * 24) + " h ago" : ev.age.toFixed(1) + " days ago";
+function drawLive() {
+  globe.setMarkers("live", S.showLive ? S.live.map((e) => ({ lon: e.lon, lat: e.lat, size: liveSize(e), color: [1, 0.42, 0.33], pulse: true })) : []);
+}
+/** The live earthquake under the pointer, if any (largest wins when orbs overlap). */
+function liveAt(e) {
+  if (!S.showLive || !e || !S.live.length) return null;
+  const r = $("#globe").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null;
+  for (const ev of S.live) {
+    const p = globe.project(ev.lon, ev.lat);
+    if (!p) continue;
+    const d = Math.hypot(p[0] - x, p[1] - y);
+    if (d <= Math.max(11, liveSize(ev) * 0.65) && (!best || ev.mag > best.mag)) best = ev;
+  }
+  return best;
+}
+function openLive(ev) {
+  setTab("scenario");
+  setScenario(ev.lon, ev.lat, { mag: ev.mag, depth: ev.depth, label: ev.place, ageDays: ev.age, time: new Date(ev.t).toISOString().slice(0, 16).replace("T", " ") + " UTC" });
+}
 async function loadLive() {
   const st = $("#status"), tb = $("#s-live tbody");
   try {
@@ -368,10 +393,10 @@ async function loadLive() {
     const j = await r.json(), now = Date.now();
     S.live = j.features.filter((f) => f.geometry).map((f) => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2], mag: f.properties.mag, place: f.properties.place || "", t: f.properties.time, age: (now - f.properties.time) / 864e5 }))
       .sort((a, b) => b.t - a.t);
-    globe.setMarkers("live", S.live.map((e) => ({ lon: e.lon, lat: e.lat, size: 10 + (e.mag - 4.5) * 9, color: [1, 0.42, 0.33], pulse: true })));
+    drawLive();
     st.classList.add("on"); st.querySelector("span").textContent = `Live: ${S.live.length} earthquakes M ≥ 4.5 in the past 7 days (USGS)`;
     const big = [...S.live].sort((a, b) => b.mag - a.mag).slice(0, 10);
-    tb.innerHTML = big.map((e) => `<tr class="pick" data-live="${S.live.indexOf(e)}"><td class="m">M${e.mag.toFixed(1)}</td><td>${esc(e.place)}<br><span class="note">${e.age < 1 ? Math.round(e.age * 24) + " h ago" : e.age.toFixed(1) + " days ago"} · ${Math.round(e.depth)} km deep</span></td></tr>`).join("")
+    tb.innerHTML = big.map((e) => `<tr class="pick" data-live="${S.live.indexOf(e)}"><td class="m">M${e.mag.toFixed(1)}</td><td>${esc(e.place)}<br><span class="note">${liveAge(e)} · ${Math.round(e.depth)} km deep</span></td></tr>`).join("")
       || `<tr><td class="note">No M ≥ 4.5 earthquake in the past week.</td></tr>`;
   } catch (e) {
     st.querySelector("span").textContent = "Live feed unavailable. Showing the stored catalog only.";
@@ -444,7 +469,15 @@ function interp(xs, ys, x) { let k = 1; while (k < xs.length - 1 && xs[k] < x) k
 // ---- UI ---------------------------------------------------------------------------
 function hover(ll, e) {
   const tip = $("#tip");
+  const ev = ll && liveAt(e);
+  $("#globe").style.cursor = ev ? "pointer" : "";
   if (!ll || !e || e.pointerType === "touch") { tip.hidden = true; return; }
+  if (ev) {
+    tip.innerHTML = `<b>M${ev.mag.toFixed(1)}</b> · ${esc(ev.place)}<br>${liveAge(ev)} · ${Math.round(ev.depth)} km deep · click for shaking estimate`;
+    tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, e.clientX + 14)) + "px"; tip.style.top = e.clientY + 14 + "px";
+    return;
+  }
   let s = fll(ll[0], ll[1]);
   if (globe.hazard.visible && (S.layer === "model" || S.layer === "reference")) s += " · " + pct(prob(S.field[fc.cell(ll[0], ll[1])], S.years));
   tip.textContent = s; tip.hidden = false;
@@ -503,7 +536,7 @@ function bindUI() {
     }
     const row = e.target.closest("tr.pick");
     if (row) {
-      if (row.dataset.live != null) { const ev = S.live[+row.dataset.live]; setTab("scenario"); setScenario(ev.lon, ev.lat, { mag: ev.mag, depth: ev.depth, label: ev.place, ageDays: ev.age, time: new Date(ev.t).toISOString().slice(0, 16).replace("T", " ") + " UTC" }); return; }
+      if (row.dataset.live != null) { openLive(S.live[+row.dataset.live]); return; }
       const lon = +row.dataset.lon, lat = +row.dataset.lat, q = row.dataset.q;
       if (S.tab === "scenario" && q != null) setScenario(lon, lat, { mag: cat.mag[q], depth: cat.dep[q], label: places.get(+q) || "", time: fdate(cat.tmin[q]) });
       else if (row.dataset.fly) globe.flyTo(lon, lat);
@@ -515,7 +548,7 @@ function bindUI() {
     else if (e.target.id === "r-json") download("seismosphere_location_report.json", JSON.stringify(S.report, null, 2), "application/json");
   });
   $$("nav button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-  $$("#layers input").forEach((cb) => cb.addEventListener("change", () => { globe.setVisible(cb.dataset.layer, cb.checked); if (cb.dataset.layer === "hazard") $("#legend").hidden = !cb.checked; }));
+  $$("#layers input").forEach((cb) => cb.addEventListener("change", () => { if (cb.dataset.layer === "live") { S.showLive = cb.checked; drawLive(); return; } globe.setVisible(cb.dataset.layer, cb.checked); if (cb.dataset.layer === "hazard") $("#legend").hidden = !cb.checked; }));
 
   let timer; const later = (fn) => { clearTimeout(timer); timer = setTimeout(fn, 90); };
   $("#f-mag").addEventListener("input", (e) => { S.mag = +e.target.value; $("#f-mag-o").textContent = S.mag.toFixed(1); later(updateForecast); });
