@@ -126,7 +126,10 @@ tr.pick:hover td { background: var(--raise); }
 #legend { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; min-width: 300px; max-width: 100%; backdrop-filter: blur(8px); }
 #legend .t { font-size: 12px; color: var(--dim); margin-bottom: 5px; }
 #legend .ramp { height: 9px; border-radius: 3px; }
-#legend .ticks { display: flex; justify-content: space-between; font: 10.5px var(--mono); color: var(--dim); margin-top: 3px; }
+#legend .ticks { position: relative; height: 14px; font: 10.5px var(--mono); color: var(--dim); margin-top: 3px; }
+#legend .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+#legend .ticks span.first { transform: none; }
+#legend .ticks span.last { transform: translateX(-100%); }
 #tip { position: fixed; z-index: 6; pointer-events: none; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: 12px var(--mono); white-space: nowrap; }
 #status { font: 12px var(--mono); color: var(--dim); display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #status i { flex: none; }
@@ -245,17 +248,20 @@ tr.pick:hover td { background: var(--raise); }
     <section>
       <h2>Map layer</h2>
       <div class="row"><label for="f-layer">Show</label><select id="f-layer">
-        <option value="model">ML forecast (catalog + faults)</option>
+        <option value="model">Chance of an earthquake (ML forecast)</option>
+        <option value="risk">People at risk (chance × population)</option>
+        <option value="change">Recent change (last 15 years vs before)</option>
         <option value="reference">Reference: smoothed seismicity only</option>
         <option value="ratio">ML ÷ reference (where they differ)</option>
         <option value="b">Local b-value</option>
       </select></div>
+      <p class="note" id="f-help"></p>
       <div class="row"><label for="f-op">Opacity</label><input id="f-op" type="range" min="0.2" max="1" step="0.05" value="0.85"><output id="f-op-o">85%</output></div>
     </section>
     <section>
-      <h2>Large cities, ranked for this question</h2>
+      <h2 id="f-cities-h">Large cities, ranked for this question</h2>
       <table id="f-cities"><thead><tr><th>City</th><th class="n">Pop.</th><th class="n">Prob.</th></tr></thead><tbody></tbody></table>
-      <p class="note">Cities above 1 million people. Click a row to fly there.</p>
+      <p class="note" id="f-cities-n">Cities above 1 million people. Click a row to fly there.</p>
     </section>
     <section>
       <h2>Export</h2>
@@ -340,6 +346,6 @@ tr.pick:hover td { background: var(--raise); }
 <div id="tip" hidden></div>
 <div id="loading"><img src="../assets/logo.png" alt="" width="84" height="84"><b>SeismoSphere <em>AI</em></b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
 
-<script type="module" src="src/app.js?v=5"></script>
+<script type="module" src="src/app.js?v=6"></script>
 </body>
 </html>

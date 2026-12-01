@@ -1,6 +1,6 @@
-import { Globe } from "./globe.js?v=5";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=5";
-import { lineChart, barChart, esc } from "./charts.js?v=5";
+import { Globe } from "./globe.js?v=6";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R } from "./hazard.js?v=6";
+import { lineChart, barChart, esc } from "./charts.js?v=6";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -38,7 +38,7 @@ const S = {
   scen: { mag: 7, depth: 15, lon: null, lat: null, label: "", ageDays: 0 },
   point: null, field: null, playing: null, live: [], showLive: true, sheet: "half",
 };
-let globe, fc, cat, places, cities, faults, faultMeta, plates, plateMeta, model;
+let globe, fc, cat, places, population, cities, faults, faultMeta, plates, plateMeta, model;
 
 const FAULT_COLORS = ["#6fb7ff", "#ff7b6b", "#ffd166", "#ff5cc8", "#7be0a1", "#b6c2cf"].map(rgb);
 const PLATE_COLORS = { SUB: "#ff5cc8", OSR: "#7be0a1", OTF: "#ffd166", OCB: "#ff9d5c", CRB: "#6fb7ff", CTF: "#ffd166", CCB: "#ff7b6b" };
@@ -47,12 +47,13 @@ init().catch((e) => { $("#loadmsg").textContent = "Could not load the data: " + 
 
 async function init() {
   globe = new Globe($("#globe"), $("#labels"));
-  const [land, borders, fbin, fmeta, pbin, pmeta, cbin, pl, ci, meta, fbuf] = await Promise.all([
+  const [land, borders, fbin, fmeta, pbin, pmeta, cbin, pl, ci, meta, fbuf, popbuf] = await Promise.all([
     get("land.bin", "arrayBuffer"), get("borders.bin", "arrayBuffer"), get("faults.bin", "arrayBuffer"), get("faults_meta.json", "json"),
     get("plates.bin", "arrayBuffer"), get("plates_meta.json", "json"), get("catalog.bin", "arrayBuffer"), get("catalog_places.json", "json"),
-    get("cities.json", "json"), get("model.json", "json"), get("forecast.bin", "arrayBuffer"),
+    get("cities.json", "json"), get("model.json", "json"), get("forecast.bin", "arrayBuffer"), get("population.bin", "arrayBuffer"),
   ]);
   model = meta; fc = new Forecast(meta, fbuf); cat = parseCatalog(cbin);
+  population = Float32Array.from(new Uint16Array(popbuf), (v) => 10 ** (v / 65535 * 8) - 1);
   places = new Map(pl.idx.map((k, j) => [k, pl.place[j]]));
   cities = ci.name.map((name, i) => ({ name, cc: ci.cc[i], lon: ci.lon[i], lat: ci.lat[i], pop: ci.pop[i] }));
   faults = parseLines(fbin); faultMeta = fmeta; plates = parseLines(pbin); plateMeta = pmeta;
@@ -149,47 +150,88 @@ function bindSheet() {
 }
 
 // ---- forecast layer -----------------------------------------------------------
-const P_MIN = 1e-3;
+// Probability colour scale: logit-spaced so that 50%, 90% and 99% are told apart, not all saturated.
+const logit = (p) => Math.log(p / (1 - p));
+const LG0 = logit(0.001), LG1 = logit(0.99);
+const probT = (p) => (logit(Math.min(0.99, Math.max(1e-7, p))) - LG0) / (LG1 - LG0);
+const RECENT_YEARS = 15;
+const LAYER_HELP = {
+  model: "Long-term chance from the ML model. The colour scale is stretched at the top so the most likely stretches of a boundary stand apart from the rest.",
+  risk: "Chance multiplied by the number of people living within the chosen distance. Bright areas are where many people are likely to have such an earthquake nearby. Remote boundaries fade out.",
+  change: "The last 15 years compared with each place's own average since 1973. Orange is busier than usual, blue is quieter. Quiet does not mean safe, and it does not mean overdue.",
+  reference: "The standard method: past earthquakes smoothed on a map, with no fault information.",
+  ratio: "Where the ML model moves the forecast up or down relative to smoothed seismicity alone.",
+  b: "How fast earthquake numbers fall with size. Low values mean a larger share of big events.",
+};
+let lens = null;      // per-cell grids that do not depend on the question
+function buildLens() {
+  const end = model.catalog.end, t0 = end - RECENT_YEARS, a = new Float32Array(fc.n), b = new Float32Array(fc.n);
+  for (let i = 0; i < cat.n; i++) {
+    if (!cat.main[i] || cat.dep[i] > 70 || cat.year[i] < T_START) continue;
+    (cat.year[i] < t0 ? a : b)[fc.cell(cat.lon[i], cat.lat[i])]++;
+  }
+  lens = { past: a, recent: b, yearsPast: t0 - T_START, t0 };
+}
+
 function updateForecast() {
   const { nlon, nlat, n } = fc, rgba = new Uint8Array(n * 4);
+  if (!lens) buildLens();
+  const put = (i, c, vis) => { rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = c[3] * 255 * vis; };
+  const even = (labels) => labels.map((l, k) => [k / (labels.length - 1), l]);
+  const f = fc.rateField(S.layer === "reference" ? "reference" : "model", S.mag, S.radius);
+  const q = `M ≥ ${S.mag.toFixed(1)} within ${S.radius} km in the next ${S.years} year${S.years > 1 ? "s" : ""}`;
+  S.field = f;
+  // context grids for the current distance: people nearby, and recent against past mainshock counts
+  S.popR = fc.discSum(population, S.radius).sum;
+  S.pastR = fc.discSum(lens.past, S.radius).sum; S.recentR = fc.discSum(lens.recent, S.radius).sum;
   let legend;
+  S.tipValue = (i) => pct(prob(f[i], S.years));
   if (S.layer === "model" || S.layer === "reference") {
-    const f = fc.rateField(S.layer, S.mag, S.radius), r = ramp(RAMPS.prob);
-    S.field = f;
+    const r = ramp(RAMPS.prob);
+    for (let i = 0; i < n; i++) put(i, r(probT(prob(f[i], S.years))), 1);
+    legend = { title: `Chance of at least one ${q}` + (S.layer === "reference" ? " · reference model" : ""),
+      css: cssRamp(RAMPS.prob), ticks: [0.001, 0.01, 0.1, 0.5, 0.9, 0.99].map((p) => [probT(p), p < 0.01 ? "0.1%" : Math.round(p * 100) + "%"]) };
+  } else if (S.layer === "risk") {
+    const r = ramp(RAMPS.risk), lo = 3, hi = 7.5;
+    for (let i = 0; i < n; i++) put(i, r((Math.log10(Math.max(1, S.popR[i] * prob(f[i], S.years))) - lo) / (hi - lo)), 1);
+    S.tipValue = (i) => fpop(Math.round(S.popR[i] * prob(f[i], S.years))) + " people";
+    legend = { title: `People expected to have at least one ${q} (town and city residents)`,
+      css: cssRamp(RAMPS.risk), ticks: [[3, "1k"], [4, "10k"], [5, "100k"], [6, "1M"], [7, "10M"]].map(([v, l]) => [(v - lo) / (hi - lo), l]) };
+  } else if (S.layer === "change") {
+    const r = ramp(RAMPS.ratio), k = RECENT_YEARS / lens.yearsPast;
     for (let i = 0; i < n; i++) {
-      const p = prob(f[i], S.years), c = r((Math.log10(Math.max(p, 1e-9)) - Math.log10(P_MIN)) / -Math.log10(P_MIN));
-      rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = c[3] * 255;
+      const e = S.pastR[i] * k, b = S.recentR[i], z = Math.abs(b - e) / Math.sqrt(e + 1);
+      const vis = S.pastR[i] + b < 5 ? 0 : Math.max(0, Math.min(1, (z - 0.8) / 1.7));
+      put(i, [...r(0.5 + Math.log2((b + 1) / (e + 1)) / 4).slice(0, 3), 0.95], vis);
     }
-    legend = { title: `Chance of at least one M ≥ ${S.mag.toFixed(1)} within ${S.radius} km in the next ${S.years} year${S.years > 1 ? "s" : ""}` + (S.layer === "reference" ? " · reference model" : ""),
-      css: cssRamp(RAMPS.prob), ticks: ["0.1%", "0.3%", "1%", "3%", "10%", "30%", "100%"] };
+    S.tipValue = (i) => `${S.recentR[i]} recent vs ${(S.pastR[i] * k).toFixed(1)} expected`;
+    legend = { title: `M ≥ 5 mainshocks within ${S.radius} km, last ${RECENT_YEARS} years compared with the ${T_START}–${Math.floor(lens.t0)} average`,
+      css: cssRamp(RAMPS.ratio), ticks: even(["4× quieter", "2×", "as usual", "2×", "4× busier"]) };
   } else if (S.layer === "ratio") {
     const a = fc.rate.model, b = fc.rate.reference, r = ramp(RAMPS.ratio);
-    S.field = fc.rateField("model", S.mag, S.radius);
-    for (let i = 0; i < n; i++) {
-      const c = r(0.5 + Math.log2(a[i] / b[i]) / 6), vis = Math.min(1, Math.max(a[i], b[i]) / 2e-4);
-      rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = c[3] * 255 * vis;
-    }
-    legend = { title: "ML forecast rate relative to smoothed seismicity alone (M ≥ 5 rate per cell)", css: cssRamp(RAMPS.ratio), ticks: ["÷8", "÷3", "equal", "×3", "×8"] };
+    for (let i = 0; i < n; i++) put(i, r(0.5 + Math.log2(a[i] / b[i]) / 6), Math.min(1, Math.max(a[i], b[i]) / 2e-4));
+    S.tipValue = (i) => "ML " + (a[i] / b[i]).toFixed(2) + "× reference";
+    legend = { title: "ML forecast rate relative to smoothed seismicity alone (M ≥ 5 rate per cell)", css: cssRamp(RAMPS.ratio), ticks: even(["÷8", "÷3", "equal", "×3", "×8"]) };
   } else {
     const r = ramp(RAMPS.b), a = fc.rate.model;
-    S.field = fc.rateField("model", S.mag, S.radius);
-    for (let i = 0; i < n; i++) {
-      const c = r((fc.b[i] - 0.7) / 0.7), vis = Math.min(1, a[i] / 3e-4);
-      rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = c[3] * 255 * vis;
-    }
-    legend = { title: "b-value: low means a larger share of big earthquakes", css: cssRamp(RAMPS.b), ticks: ["0.7", "0.9", "1.05", "1.2", "1.4"] };
+    for (let i = 0; i < n; i++) put(i, r((fc.b[i] - 0.7) / 0.7), Math.min(1, a[i] / 3e-4));
+    S.tipValue = (i) => "b = " + fc.b[i].toFixed(2);
+    legend = { title: "b-value: low means a larger share of big earthquakes", css: cssRamp(RAMPS.b), ticks: even(["0.7", "0.9", "1.05", "1.2", "1.4"]) };
   }
   globe.setHazard(rgba, nlon, nlat);
-  $("#legend").innerHTML = `<div class="t">${esc(legend.title)}</div><div class="ramp" style="background:${legend.css}"></div><div class="ticks">${legend.ticks.map((t) => `<span>${t}</span>`).join("")}</div>`;
+  $("#legend").innerHTML = `<div class="t">${esc(legend.title)}</div><div class="ramp" style="background:${legend.css}"></div><div class="ticks">${legend.ticks.map(([p, t], k, all) =>
+    `<span style="left:${(p * 100).toFixed(1)}%" class="${k === 0 ? "first" : k === all.length - 1 && p > 0.95 ? "last" : ""}">${t}</span>`).join("")}</div>`;
+  $("#f-help").textContent = LAYER_HELP[S.layer];
   rankCities();
   if (S.point && S.tab !== "scenario") inspect(S.point[0], S.point[1], true);
 }
 
 function rankCities() {
-  const rows = [];
+  const rows = [], risk = S.layer === "risk";
   for (const c of cities) {
     if (c.pop < 1e6) break;
-    rows.push([prob(S.field[fc.cell(c.lon, c.lat)], S.years), c]);
+    const i = fc.cell(c.lon, c.lat), p = prob(S.field[i], S.years);
+    rows.push([risk ? p * S.popR[i] : p, c, p, i]);
   }
   rows.sort((a, b) => b[0] - a[0] || b[1].pop - a[1].pop);
   const top = [];                                   // one entry per metropolitan area
@@ -197,8 +239,11 @@ function rankCities() {
     if (top.length >= 12) break;
     if (!top.some((t) => dist(t[1].lon, t[1].lat, r[1].lon, r[1].lat) < 120)) top.push(r);
   }
-  $("#f-cities tbody").innerHTML = top.map(([p, c], i) =>
-    `<tr class="pick" data-lon="${c.lon}" data-lat="${c.lat}"><td>${esc(c.name)} <span class="note">${c.cc}</span></td><td class="n">${fpop(c.pop)}</td><td class="n">${pct(p)}</td></tr>`).join("");
+  $("#f-cities-h").textContent = risk ? "Large cities, ranked by people at risk" : "Large cities, ranked for this question";
+  $("#f-cities thead").innerHTML = risk ? `<tr><th>City</th><th class="n">Prob.</th><th class="n">People</th></tr>` : `<tr><th>City</th><th class="n">Pop.</th><th class="n">Prob.</th></tr>`;
+  $("#f-cities tbody").innerHTML = top.map(([v, c, p]) =>
+    `<tr class="pick" data-lon="${c.lon}" data-lat="${c.lat}"><td>${esc(c.name)} <span class="note">${c.cc}</span></td><td class="n">${risk ? pct(p) : fpop(c.pop)}</td><td class="n">${risk ? fpop(Math.round(v)) : pct(p)}</td></tr>`).join("");
+  $("#f-cities-n").textContent = risk ? `People counts are residents of towns and cities within ${S.radius} km, multiplied by the chance. Click a row to fly there.` : "Cities above 1 million people. Click a row to fly there.";
 }
 
 // ---- catalog ------------------------------------------------------------------
@@ -335,6 +380,7 @@ function inspect(lon, lat, keepView) {
 
   S.report = { location: { lon, lat, label: placeLabel(lon, lat) }, question: { magnitude: m, radius_km: R, years: T },
     probability: p, annual_rate: rate, return_period_years: 1 / rate, reference_probability: prob(rateRef, T),
+    residents_within_radius: Math.round(S.popR[i]), recent_mainshocks: { years: RECENT_YEARS, observed: S.recentR[i], expected_from_past_average: S.pastR[i] * RECENT_YEARS / lens.yearsPast },
     local_b_value: fc.b[i], corner_magnitude: fc.mc[i], hazard_curve: cm.map(([x, y], k) => ({ magnitude: x, probability: y, reference: cr[k][1] })),
     catalog: { shallow_m5_since_1973: nAll, of_which_mainshocks: nMain, largest: biggest.map((k) => ({ magnitude: cat.mag[k], date: fdate(cat.tmin[k]), depth_km: cat.dep[k], lon: cat.lon[k], lat: cat.lat[k], place: places.get(k) || null })) },
     faults: nf.map(([d, li]) => ({ name: faultMeta.faults[li][0] || null, slip_type: faultMeta.faults[li][2], net_slip_rate_mm_yr: faultMeta.faults[li][3], distance_km: d, source: faultMeta.faults[li][4] })),
@@ -346,6 +392,8 @@ function inspect(lon, lat, keepView) {
       <div class="big">${pct(p)}<small>chance in ${T} yr</small></div>
       <p class="note">of at least one shallow <b>M ≥ ${m.toFixed(1)}</b> earthquake within <b>${R} km</b>. Smoothed seismicity alone gives ${pct(prob(rateRef, T))}.</p>
       <dl class="kv"><dt>Average time between such events</dt><dd>${fyears(1 / rate)}</dd>
+        <dt>Town and city residents within ${R} km</dt><dd>${fpop(Math.round(S.popR[i]))}</dd>
+        <dt>M ≥ 5 mainshocks, last ${RECENT_YEARS} yr</dt><dd>${S.recentR[i]} (${(S.pastR[i] * RECENT_YEARS / lens.yearsPast).toFixed(1)} expected)</dd>
         <dt>Local b-value</dt><dd>${fc.b[i].toFixed(2)}</dd><dt>Corner magnitude used</dt><dd>${fc.mc[i].toFixed(1)}</dd></dl>
     </section>
     <section><h2>Chance by magnitude · next ${T} yr, within ${R} km</h2>
@@ -545,7 +593,7 @@ function hover(ll, e) {
     return;
   }
   let s = fll(ll[0], ll[1]);
-  if (globe.hazard.visible && (S.layer === "model" || S.layer === "reference")) s += " · " + pct(prob(S.field[fc.cell(ll[0], ll[1])], S.years));
+  if (globe.hazard.visible && S.tipValue) s += " · " + S.tipValue(fc.cell(ll[0], ll[1]));
   tip.textContent = s; tip.hidden = false;
   tip.style.left = Math.min(window.innerWidth - 190, e.clientX + 14) + "px"; tip.style.top = e.clientY + 14 + "px";
 }

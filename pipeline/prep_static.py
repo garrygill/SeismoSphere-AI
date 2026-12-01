@@ -91,3 +91,15 @@ dump({"name": [r[0] for r in c], "cc": [r[1] for r in c],
       "lon": [round(r[2], 3) for r in c], "lat": [round(r[3], 3) for r in c],
       "pop": [r[4] for r in c]}, os.path.join(WEB, "cities.json"))
 print("cities", len(c))
+
+# ---- population grid (all GeoNames places >= 1,000 people) -----------------
+D = 0.5
+NLON, NLAT = int(360 / D), int(180 / D)
+allc = np.array(json.load(open(os.path.join(RAW, "npm", "cities_all.json"))), float)
+ix = np.clip(((allc[:, 0] + 180) / D).astype(int), 0, NLON - 1)
+iy = np.clip(((allc[:, 1] + 90) / D).astype(int), 0, NLAT - 1)
+pop = np.bincount(iy * NLON + ix, allc[:, 2], NLON * NLAT)
+# log-quantised to 16 bits: value = 10 ** (q / 65535 * 8) - 1
+q = np.round(np.log10(pop + 1) / 8 * 65535).astype("<u2")
+open(os.path.join(WEB, "population.bin"), "wb").write(q.tobytes())
+print("population grid: %.2f billion people in %d places" % (pop.sum() / 1e9, len(allc)))

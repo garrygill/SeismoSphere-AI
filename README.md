@@ -12,7 +12,7 @@ Built for emergency planners, scientists and students.
 
 | Tab | Use |
 | --- | --- |
-| **Forecast** | Probability of at least one M ≥ *m* earthquake within 50–300 km over 1–50 years, anywhere on Earth. Click the globe for a location report: hazard curve, local catalog, magnitude-frequency plot, nearest faults. Ranks large cities and exports CSV / GeoJSON. |
+| **Forecast** | Probability of at least one M ≥ *m* earthquake within 50–300 km over 1–50 years, anywhere on Earth. Click the globe for a location report: hazard curve, local catalog, magnitude-frequency plot, nearest faults. Ranks large cities and exports CSV / GeoJSON. Extra map lenses: people at risk (chance × population nearby) and recent change (last 15 years against each place's own average since 1973). |
 | **Catalog** | 92,000 earthquakes (M ≥ 5 since 1973, M ≥ 6.5 since 1900). Filter by magnitude, year and depth, hide aftershocks, play through time. |
 | **Scenario** | Place a hypothetical earthquake, or pick one from the live USGS feed. Shows estimated shaking intensity rings, affected cities and population, and an aftershock outlook. |
 | **Model** | How the forecast is built, how it scored on held-out data, and its limits. |

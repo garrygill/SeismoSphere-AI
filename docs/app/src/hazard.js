@@ -70,15 +70,16 @@ export class Forecast {
     return o;
   }
 
-  /** Expected number per year of M>=m events within radius km of every cell centre. */
-  rateField(layer, m, radius) {
-    const { nlon, nlat, d } = this, den = this.density(layer, m), out = new Float32Array(this.n);
-    const pre = new Float64Array(nlat * (nlon + 1));       // prefix sums of density*area along each row
+  /** Sum of per-cell values over all cells whose centre lies within radius km of each cell centre.
+   *  Returns the sums and the summed cell area (km2) of each disc. */
+  discSum(vals, radius) {
+    const { nlon, nlat, d } = this, sum = new Float32Array(this.n), area = new Float32Array(this.n);
+    const pre = new Float64Array(nlat * (nlon + 1));       // prefix sums along each row
     for (let iy = 0; iy < nlat; iy++) {
-      let s = 0; const o = iy * (nlon + 1), a = this.rowArea[iy];
-      for (let ix = 0; ix < nlon; ix++) { s += den[iy * nlon + ix] * a; pre[o + ix + 1] = s; }
+      let s = 0; const o = iy * (nlon + 1);
+      for (let ix = 0; ix < nlon; ix++) { s += vals[iy * nlon + ix]; pre[o + ix + 1] = s; }
     }
-    const cosR = Math.cos(radius / RE), span = Math.ceil(radius / RE / D2R / d), cap = capArea(radius);
+    const cosR = Math.cos(radius / RE), span = Math.ceil(radius / RE / D2R / d);
     for (let iy = 0; iy < nlat; iy++) {
       const p0 = (-90 + (iy + 0.5) * d) * D2R, s0 = Math.sin(p0), c0 = Math.cos(p0);
       const rows = [];
@@ -90,20 +91,29 @@ export class Forecast {
         rows.push(jy, k);
       }
       for (let ix = 0; ix < nlon; ix++) {
-        let sum = 0, area = 0;
+        let sm = 0, ar = 0;
         for (let r = 0; r < rows.length; r += 2) {
           const jy = rows[r], k = rows[r + 1], o = jy * (nlon + 1);
-          if (2 * k + 1 >= nlon) { sum += pre[o + nlon]; area += this.rowArea[jy] * nlon; continue; }
+          if (2 * k + 1 >= nlon) { sm += pre[o + nlon]; ar += this.rowArea[jy] * nlon; continue; }
           const a = ix - k, b = ix + k + 1;
-          if (a < 0) sum += pre[o + nlon] - pre[o + a + nlon] + pre[o + b];
-          else if (b > nlon) sum += pre[o + nlon] - pre[o + a] + pre[o + b - nlon];
-          else sum += pre[o + b] - pre[o + a];
-          area += this.rowArea[jy] * (2 * k + 1);
+          if (a < 0) sm += pre[o + nlon] - pre[o + a + nlon] + pre[o + b];
+          else if (b > nlon) sm += pre[o + nlon] - pre[o + a] + pre[o + b - nlon];
+          else sm += pre[o + b] - pre[o + a];
+          ar += this.rowArea[jy] * (2 * k + 1);
         }
-        out[iy * nlon + ix] = sum / area * Math.min(cap, area);
+        sum[iy * nlon + ix] = sm; area[iy * nlon + ix] = ar;
       }
     }
-    return out;
+    return { sum, area };
+  }
+
+  /** Expected number per year of M>=m events within radius km of every cell centre. */
+  rateField(layer, m, radius) {
+    const r = this.rate[layer], vals = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) vals[i] = r[i] * this.scale(i, m);
+    const { sum, area } = this.discSum(vals, radius), cap = capArea(radius);
+    for (let i = 0; i < this.n; i++) sum[i] = sum[i] / area[i] * Math.min(cap, area[i]);
+    return sum;
   }
 
   /** Expected number per year of M>=m events within radius km of one point (area-sampled). */
@@ -176,6 +186,7 @@ export function ramp(stops) {
 }
 export const RAMPS = {
   prob: [[0, "#27457c", 0], [0.12, "#2c5c9c", 0.45], [0.36, "#2fa39b", 0.8], [0.58, "#e8d44d", 0.9], [0.76, "#f08a2e", 0.95], [0.9, "#e0362c", 1], [1, "#ff8ad4", 1]],
+  risk: [[0, "#3b2a6b", 0], [0.15, "#5b3aa0", 0.5], [0.4, "#b23a9a", 0.82], [0.62, "#ef5a6b", 0.92], [0.82, "#ffb24a", 1], [1, "#fff3b0", 1]],
   ratio: [[0, "#4f8fe6", 1], [0.35, "#4f8fe6", 0.55], [0.5, "#888888", 0], [0.65, "#f08a2e", 0.55], [1, "#f04a2e", 1]],
   b: [[0, "#e0362c", 0.9], [0.5, "#e8d44d", 0.55], [1, "#2c8fd8", 0.9]],
 };
