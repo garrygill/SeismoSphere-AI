@@ -43,6 +43,9 @@ TEST_T0 = 2016.0
 D = 0.5
 NLON, NLAT = int(360 / D), int(180 / D)
 SEEDS = [0, 1, 2]
+# which optional input groups to use: "full" (default), "base" (neither), "slab" (slab geometry only), "ts" (time-since only)
+FEATSET = os.environ.get("FEATSET", "full")
+USE_TS = FEATSET in ("full", "ts")
 
 # ---------------------------------------------------------------- catalog
 def load_catalog():
@@ -222,6 +225,30 @@ def main():
     S_cols.append(np.log10(vel_all + 1e-6)); S_names.append("plate_velocity_all")
     for gname, cl in {"sub": ["SUB"], "oceanic": ["OSR", "OTF"], "convergent": ["CCB", "OCB"], "ctf": ["CTF"], "rift": ["CRB"]}.items():
         S_cols.append(np.log10(np.min([pbd[c] for c in cl], 0) + 5)); S_names.append("dist_plate_" + gname)
+    # Subducting-slab geometry (USGS Slab1.0). The megathrust is typically locked where the plate interface
+    # lies at roughly 10-50 km depth, so the share of a cell in that depth range is a proxy for the locked zone
+    # that geodetic studies map directly (e.g. Periollat & Funning 2026 for Kamchatka).
+    from scipy.io import netcdf_file
+    dsum = np.zeros(NC); psum = np.zeros(NC); cnt = np.zeros(NC); lock = np.zeros(NC)
+    for p in sorted(glob.glob(os.path.join(RAW, "slab", "*_slab1.0_clip.grd"))):
+        fz = netcdf_file(p, "r", mmap=False); fd = netcdf_file(p.replace("_clip", "_dipclip"), "r", mmap=False)
+        gx, gy = np.meshgrid(((fz.variables["x"][:] + 180) % 360) - 180, fz.variables["y"][:])
+        z = -np.asarray(fz.variables["z"][:], float); dip = np.abs(np.asarray(fd.variables["z"][:], float))
+        ok = np.isfinite(z) & np.isfinite(dip)
+        ci = cell_index(gx[ok], gy[ok])
+        dsum += np.bincount(ci, z[ok], NC); psum += np.bincount(ci, dip[ok], NC); cnt += np.bincount(ci, minlength=NC)
+        lock += np.bincount(ci, ((z[ok] >= 10) & (z[ok] <= 50)).astype(float), NC)
+    nodes_per_cell = (D / 0.02) ** 2
+    with np.errstate(all="ignore"):
+        slab_depth = np.where(cnt > 0, dsum / cnt, np.nan); slab_dip = np.where(cnt > 0, psum / cnt, np.nan)
+    lock_frac = np.minimum(lock / nodes_per_cell, 1.0)
+    has = lock_frac > 0
+    lock_den = kernel_raw(CX[has], [60.0], w=(lock_frac * AREA)[has])[0, 0]
+    S_cols += [slab_depth, slab_dip, lock_frac, np.log10(lock_den + 1e-6)]
+    S_names += ["slab_depth", "slab_dip", "slab_locked_frac", "slab_locked_density"]
+    log("slab geometry: %d cells over a slab, %d with a 10-50 km interface" % ((cnt > 0).sum(), has.sum()))
+    if FEATSET in ("base", "ts"):
+        S_cols, S_names = S_cols[:-4], S_names[:-4]
     STRUCT = np.column_stack(S_cols).astype(np.float32)
     log("structural features:", len(S_names))
 
@@ -277,11 +304,22 @@ def main():
     for ei, ci, d in pair_chunks(X[hist], 150.0):
         np.maximum.at(mmax, (hseg[ei], ci), hmag[ei])
     mmax = np.maximum.accumulate(mmax, 0)
+    # Years since the last large shallow earthquake nearby (since 1900). With the convergence rate this is the
+    # ingredient of a slip-deficit estimate: how long the interface has been accumulating strain.
+    LAST = {}
+    for nm, mmin, rad in (("m7_100km", 7.0, 100.0), ("m75_200km", 7.5, 200.0), ("m8_300km", 8.0, 300.0)):
+        sel = shallow & (cat["mag"] >= mmin)
+        last = np.zeros((NSEG, NC), np.float32); yr_ = cat["yr"][sel].astype(np.float32); sg_ = seg_all[sel]
+        for ei, ci, d in pair_chunks(X[sel], rad):
+            np.maximum.at(last, (sg_[ei], ci), yr_[ei])
+        LAST[nm] = np.maximum.accumulate(last, 0)
+    TS_CAP = 80.0
     log("all seismicity features done")
 
     names_t = (["rate_s%d" % s for s in SIG5] + ["rate_m45_s%d" % s for s in SIG45] +
                ["rate_m45_adaptive", "rate_all_s80", "rate_recent5_m45_s80", "rate_recent10_m45_s80", "rate_recent20_m45_s80",
-                "rate_m6_s100", "rate_hist_m65_s100", "mmax_150km", "rate_deep_s80", "mean_depth_s80", "mean_mag_excess_s160"])
+                "rate_m6_s100", "rate_hist_m65_s100", "mmax_150km", "rate_deep_s80", "mean_depth_s80", "mean_mag_excess_s160"]
+               + (["tsince_" + k for k in LAST] if USE_TS else []))
     FEATS = names_t + S_names
     EPS = 1e-12
 
@@ -300,6 +338,9 @@ def main():
         with np.errstate(all="ignore"):
             cols.append(np.where(KANY[k] > 1e-9, KDEP[k] / KANY[k], np.nan))
             cols.append(np.where(KM0[k] > 1e-9, KM1[k] / KM0[k], np.nan))
+        if USE_TS:
+            for nm in LAST:
+                cols.append(np.minimum(t0 - np.maximum(LAST[nm][k], 1900.0), TS_CAP))
         return np.column_stack(cols + [STRUCT]).astype(np.float32)
 
     def target(t0, t1, mmin=MC, declustered=True, shallow_only=True):
@@ -362,6 +403,11 @@ def main():
                 q = np.round((la - lo) / (hi - lo) * 65535)
                 grids.append(dict(name=name, kind="log", lo=lo, hi=hi, eps=1e-13))
             arrays.append((name, q.astype("<u2")))
+        tsince = []
+        if USE_TS:                                    # year of the last large earthquake near each cell
+            for nm, mmin, rad in (("m7_100km", 7.0, 100.0), ("m75_200km", 7.5, 200.0), ("m8_300km", 8.0, 300.0)):
+                grids.append(dict(name="last_" + nm, kind="raw")); arrays.append(("last_" + nm, np.asarray(LAST[nm][k], "<f4")))
+                tsince.append(dict(name="last_" + nm, mmin=mmin, radius=rad))
         used = {}
         for m in final_models:
             for it in m._predictors:
@@ -372,7 +418,9 @@ def main():
             # a cell's code is the number of thresholds below its value, so every tree test comes out exactly as in training
             thr_j = np.array(sorted(used.get(len(names_t) + j, [])), "<f8")
             grids.append(dict(name=name, kind="static"))
-            arrays.append((name, np.searchsorted(thr_j, STRUCT[:, j].astype(float), side="left").astype("<u2")))
+            col = STRUCT[:, j].astype(float)
+            code = np.where(np.isnan(col), 65535, np.searchsorted(thr_j, np.nan_to_num(col), side="left"))   # 65535 marks "no value"
+            arrays.append((name, code.astype("<u2")))
             arrays.append(("thr_" + name, thr_j))
         feat, flags, left, right, thr, val, starts, bases, model_trees = [], [], [], [], [], [], [0], [], []
         for m in final_models:
@@ -397,7 +445,7 @@ def main():
             table.append(dict(name=name, dtype=a.dtype.str.lstrip("<|"), offset=len(blob), length=int(a.size)))
             blob += a.tobytes()
         head = json.dumps(dict(version=2, features=FEATS, n_dynamic=len(names_t), grids=grids, arrays=table, bases=bases, model_trees=model_trees,
-                               tend=tend, t_start=T_START, eps=EPS, window_years=[r5[1], r10[1], r20[1]], floor=pfl, total_raw=float(rawf.sum()),
+                               tend=tend, t_start=T_START, eps=EPS, tsince=tsince, ts_cap=TS_CAP, window_years=[r5[1], r10[1], r20[1]], floor=pfl, total_raw=float(rawf.sum()),
                                sigmas=dict(k5=SIG5, k45=SIG45, adaptive_bins=BINS.tolist()), mc=MC, zmax=ZMAX,
                                nlon=NLON, nlat=NLAT, d=D), separators=(",", ":")).encode()
         head += b" " * ((-len(head) - 4) % 8)
@@ -478,6 +526,8 @@ def main():
              dict(max_leaf_nodes=31, learning_rate=0.04, max_features=0.5, min_samples_leaf=400),
              dict(max_leaf_nodes=63, learning_rate=0.03, max_features=0.5, min_samples_leaf=800),
              dict(max_leaf_nodes=7, learning_rate=0.06, max_features=0.7)]
+    if os.environ.get("FAST_HP"):
+        cands = cands[2:3]
     bestm = None
     for c in cands:
         m = fit(SELECT_T0, max_iter=700, **c)
@@ -517,6 +567,12 @@ def main():
     val_gain = gain(post(pv, av, pw, psig, pmix, pfl), refv, yv)
     log("chosen post-processing: blend weight %.1f, smoothing %g km (mix %.1f), floor %g" % (pw, psig, pmix, pfl))
     log("VALIDATION 2006-2016: gain vs ref %+.3f +-%.3f (N=%d)" % val_gain)
+    if os.environ.get("VALIDATE_ONLY"):
+        np.save(os.path.join(WORK, "val_pdf_%s.npy" % FEATSET), post(pv, av, pw, psig, pmix, pfl))
+        for mm in (6.0, 7.0):
+            yv_m = target(VAL_T0, VAL_T0 + HORIZON, mmin=mm, declustered=False)
+            log("  validation M>=%.0f all events: %+.3f +-%.3f (N=%d)" % ((mm,) + gain(post(pv, av, pw, psig, pmix, pfl), refv, yv_m)))
+        return
 
     # ---- pseudo-prospective test 2016-2026 (run once) -------------------
     models = [fit(TRAIN_T0, seed=s, **hp) for s in SEEDS]

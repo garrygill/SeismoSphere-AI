@@ -1,8 +1,8 @@
-import { Globe } from "./globe.js?v=9";
-import { loadEngine } from "./engine.js?v=9";
-import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=9";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=9";
-import { lineChart, barChart, esc } from "./charts.js?v=9";
+import { Globe } from "./globe.js?v=10";
+import { loadEngine } from "./engine.js?v=10";
+import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=10";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=10";
+import { lineChart, barChart, esc } from "./charts.js?v=10";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -618,7 +618,7 @@ function describeEvent(ev, pool) {
   }
   ds.sort((p, q) => p - q);
   // 6th nearest catalogued M>=5 mainshock, rescaled to the denser M>=4.5 record the model was trained with
-  return { lon: ev.lon, lat: ev.lat, depth: ev.depth, mag: ev.mag, main, sigma: ds.length >= 6 ? 0.54 * ds[5] : 300 };
+  return { lon: ev.lon, lat: ev.lat, depth: ev.depth, mag: ev.mag, main, sigma: ds.length >= 6 ? 0.54 * ds[5] : 300, year: 1970 + ev.t / 31556952000 };
 }
 function applyEngine(events) {
   const res = engine.apply(events);
@@ -885,7 +885,9 @@ async function loadLive() {
 }
 
 // ---- model tab --------------------------------------------------------------------
-const FEATURE_NAMES = { rate_m45_s40: "Past M≥4.5 rate, 40 km", rate_m45_s80: "Past M≥4.5 rate, 80 km", rate_m45_s160: "Past M≥4.5 rate, 160 km",
+const FEATURE_NAMES = { slab_depth: "Depth of the sinking plate", slab_dip: "Steepness of the sinking plate", slab_locked_frac: "Share of cell over the locked zone",
+  slab_locked_density: "Locked-zone area nearby", tsince_m7_100km: "Years since last M≥7 within 100 km", tsince_m75_200km: "Years since last M≥7.5 within 200 km",
+  tsince_m8_300km: "Years since last M≥8 within 300 km", rate_m45_s40: "Past M≥4.5 rate, 40 km", rate_m45_s80: "Past M≥4.5 rate, 80 km", rate_m45_s160: "Past M≥4.5 rate, 160 km",
   rate_m45_adaptive: "Past rate, adaptive smoothing", rate_recent5_m45_s80: "Last 5 years' activity", rate_recent20_m45_s80: "Last 20 years' activity",
   rate_m6_s100: "Past M≥6 rate", rate_deep_s80: "Deep earthquake rate", mean_depth_s80: "Typical depth nearby", mean_mag_excess_s160: "Magnitude mix nearby",
   fault_length_density: "Mapped fault density", fault_slip_density: "Fault slip-rate density", plate_velocity_all: "Plate motion, all boundaries",

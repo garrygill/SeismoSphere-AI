@@ -1,7 +1,7 @@
 // The forecast model itself, running in the browser.
 // Loads the trained trees and the raw inputs they were fed, and recomputes the forecast
 // around any earthquake that is added (a live event or a what-if).
-import { RE, D2R } from "./hazard.js?v=9";
+import { RE, D2R } from "./hazard.js?v=10";
 
 async function gunzipIfNeeded(buf) {
   const b = new Uint8Array(buf);
@@ -34,7 +34,7 @@ export class Engine {
     // so they are exact. Each code is turned back into a value that falls on the right side of every threshold.
     this.statCols = this.stat.map((g) => {
       const q = arr[g.name], thr = arr["thr_" + g.name], m = thr.length, out = new Float64Array(this.nc);
-      for (let i = 0; i < this.nc; i++) out[i] = m === 0 ? 0 : q[i] < m ? thr[q[i]] : thr[m - 1] + 1;
+      for (let i = 0; i < this.nc; i++) out[i] = q[i] === 65535 ? NaN : m === 0 ? 0 : q[i] < m ? thr[q[i]] : thr[m - 1] + 1;
       return out;
     });
     this.reset();
@@ -67,7 +67,9 @@ export class Engine {
     x[12] = L(a.k6[c] / yrs); x[13] = L(a.kh[c] / (h.tend - 1900)); x[14] = a.mmax[c]; x[15] = L(a.kdeep[c] / yrs);
     x[16] = a.kany[c] > 1e-9 ? f(a.kdep10[c] / a.kany[c] - 10) : NaN;   // depth sums are stored shifted by +10 km
     x[17] = a.km0[c] > 1e-9 ? f(a.km1[c] / a.km0[c]) : NaN;
-    for (let j = 0; j < this.statCols.length; j++) x[18 + j] = this.statCols[j][c];
+    let j0 = 18;
+    for (const t of h.tsince || []) x[j0++] = Math.min(f(f(h.tend) - Math.max(a[t.name][c], 1900)), h.ts_cap);   // years since the last large earthquake nearby
+    for (let j = 0; j < this.statCols.length; j++) x[j0 + j] = this.statCols[j][c];
     return x;
   }
 
@@ -136,6 +138,7 @@ export class Engine {
       if (!shallow) { this._kernel("kdeep", e.lon, e.lat, 80, 1); this.added++; continue; }
       if (e.mag >= h.mc) { this._kernel("kall", e.lon, e.lat, 80, 1); this._kernel("km0", e.lon, e.lat, 160, 1); this._kernel("km1", e.lon, e.lat, 160, e.mag - h.mc + 0.05); }
       if (e.mag >= 6) this._kernel("k6", e.lon, e.lat, 100, 1);
+      for (const t of h.tsince || []) if (e.mag >= t.mmin) { const g = this.acc[t.name], yr = Math.min(h.tend, e.year || h.tend); this._near(e.lon, e.lat, t.radius, (c) => { if (yr > g[c]) g[c] = yr; }); }
       if (e.mag >= 6.5) { this._kernel("kh", e.lon, e.lat, 100, 1); const mm = this.acc.mmax; this._near(e.lon, e.lat, 150, (c) => { if (e.mag > mm[c]) mm[c] = e.mag; }); }
       if (e.main) {
         this._kernel("k45_40", e.lon, e.lat, 40, 1); this._kernel("k45_80", e.lon, e.lat, 80, 1); this._kernel("k45_160", e.lon, e.lat, 160, 1);
