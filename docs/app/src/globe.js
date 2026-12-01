@@ -1,7 +1,7 @@
 // The 3D globe: basemap texture, forecast raster, fault and boundary lines,
 // earthquake points, markers, and a small orbit controller.
 import * as THREE from "../vendor/three.module.min.js";
-import { D2R, destination } from "./hazard.js?v=11";
+import { D2R, destination } from "./hazard.js?v=12";
 
 export function ll2v(lon, lat, r = 1, out = new THREE.Vector3()) {
   const phi = (lon + 180) * D2R, c = Math.cos(lat * D2R);
@@ -111,13 +111,16 @@ export class Globe {
     this._initMarkers();
     this._bind();
     this._resize();
-    new ResizeObserver(() => this._resize()).observe(canvas);
+    this._ro = new ResizeObserver(() => this._resize()); this._ro.observe(canvas);
     this.clock = performance.now();
-    const loop = (t) => { this._frame(t); requestAnimationFrame(loop); };
+    this._alive = true;
+    const loop = (t) => { if (!this._alive) return; this._frame(t); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
 
   on(ev, fn) { this.handlers[ev] = fn; }
+  /** Stop rendering and release the graphics context (used when a page that embeds the globe goes away). */
+  dispose() { this._alive = false; if (this._ro) this._ro.disconnect(); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   setVisible(name, on) { if (name === "labels") { this.showLabels = on; this._labelsDirty = true; } else if (this.layers[name]) this.layers[name].visible = on; }
 
   // ---- basemap ----------------------------------------------------------

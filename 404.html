@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SeismoSphere AI</title>
+<script>
+// GitHub Pages serves this file for unknown addresses. Deep links into the Live section
+// (for example /live/earthquake/us6000abcd) are handed to the Live app, which reads ?r=.
+(function () {
+  var p = location.pathname, i = p.indexOf("/live/");
+  if (i >= 0) location.replace(p.slice(0, i + 6) + "?r=" + encodeURIComponent("/" + p.slice(i + 6)) + location.hash);
+})();
+</script>
+</head>
+<body style="font-family: system-ui, sans-serif; background: #070b10; color: #dbe4ec; padding: 40px">
+<p>That page does not exist. <a style="color: #7cc7dc" href="./">Go to SeismoSphere AI</a>.</p>
+</body>
+</html>

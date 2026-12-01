@@ -57,7 +57,9 @@ header { position: fixed; z-index: 5; inset: 0 0 auto 0; height: var(--top); dis
 .brand small { font: 400 12px var(--sans); letter-spacing: 0; color: var(--dim); margin-left: 2px; }
 nav { display: flex; gap: 2px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
 nav button { border: 0; background: none; padding: 5px 13px; border-radius: 5px; color: var(--dim); cursor: pointer; font-weight: 500; }
-nav button:hover { color: var(--fg); }
+nav button:hover, nav a.navlink:hover { color: var(--fg); }
+nav a.navlink { padding: 5px 13px; border-radius: 5px; color: var(--dim); font-weight: 500; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+nav a.navlink::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
 nav button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 .search { position: relative; margin-left: auto; width: 230px; }
 .search input { width: 100%; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
@@ -162,7 +164,8 @@ tr.pick:hover td { background: var(--raise); }
   .brand small, .brand span, #status { display: none; }
   header { gap: 8px; }
   nav { flex: 1; min-width: 0; }
-  nav button { flex: 1; padding: 9px 2px; font-size: 12.5px; }
+  nav button { flex: 1; padding: 9px 2px; font-size: 12px; }
+  nav a.navlink { padding: 9px 4px; font-size: 12px; gap: 4px; }
   #searchbtn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line); cursor: pointer; }
   #searchbtn svg { width: 18px; height: 18px; }
   .search { display: none; position: absolute; top: 100%; left: max(14px, env(safe-area-inset-left, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); width: auto; margin: 0; }
@@ -232,6 +235,7 @@ tr.pick:hover td { background: var(--raise); }
     <button role="tab" data-tab="catalog" aria-selected="false">Catalog</button>
     <button role="tab" data-tab="scenario" aria-selected="false">Scenario</button>
     <button role="tab" data-tab="interior" aria-selected="false">Interior</button>
+    <a class="navlink" href="../live/" title="Live earthquake monitoring and coverage">Live</a>
     <button role="tab" data-tab="model" aria-selected="false">Model</button>
   </nav>
   <div id="status"><i></i><span>Connecting to USGS live feed…</span></div>
@@ -398,6 +402,6 @@ tr.pick:hover td { background: var(--raise); }
 <div id="tip" hidden></div>
 <div id="loading"><img src="../assets/logo.png" alt="" width="84" height="84"><b>SeismoSphere <em>AI</em></b><span id="loadmsg">Loading catalog, faults and forecast…</span></div>
 
-<script type="module" src="src/app.js?v=11"></script>
+<script type="module" src="src/app.js?v=12"></script>
 </body>
 </html>

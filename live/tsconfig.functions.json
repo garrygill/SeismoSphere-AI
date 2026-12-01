@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2022", "DOM"], "strict": true, "noEmit": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "baseUrl": ".", "paths": { "npm:@supabase/supabase-js@2": ["./node_modules/@supabase/supabase-js"] }
+  },
+  "include": ["../supabase/functions/**/*.ts", "src/deno-shim.d.ts"]
+}

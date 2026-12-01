@@ -1,8 +1,8 @@
-import { Globe } from "./globe.js?v=11";
-import { loadEngine } from "./engine.js?v=11";
-import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=11";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=11";
-import { lineChart, barChart, esc } from "./charts.js?v=11";
+import { Globe } from "./globe.js?v=12";
+import { loadEngine } from "./engine.js?v=12";
+import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=12";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=12";
+import { lineChart, barChart, esc } from "./charts.js?v=12";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -40,7 +40,7 @@ const S = {
   cat: { minMag: 5.5, y0: 1973, y1: 2027, maxDep: 700, mainOnly: false, color: "depth" },
   scen: { mag: 7, depth: 15, lon: null, lat: null, label: "", ageDays: 0 },
   point: null, field: null, playing: null, live: [], feed: [], showLive: true, showVolc: false, sheet: "half",
-  days: 30, seen: new Set(), answer: null, parents: [], whatIf: null,
+  days: 30, seen: new Set(), known: new Set(), answer: null, parents: [], whatIf: null,
 };
 let globe, fc, cat, places, population, volcanoes, cities, faults, faultMeta, plates, plateMeta, model;
 
@@ -75,11 +75,14 @@ async function init() {
   globe.on("click", ([lon, lat], e) => {
     const ev = liveAt(e);
     S.answer = null;
-    if (ev) openLive(ev); else if (S.tab === "scenario") setScenario(lon, lat); else inspect(lon, lat);
+    if (ev) openPopup(ev); else if (S.tab === "scenario") setScenario(lon, lat); else inspect(lon, lat);
   });
   globe.on("hover", hover);
   $("#loading").hidden = true;
   loadLive(); setInterval(loadLive, 5 * 60 * 1000);
+  // links from the Live section: #catalog opens a tab, #at=lon,lat opens the report for a point
+  const h = location.hash.slice(1), at = h.match(/^at=(-?[\d.]+),(-?[\d.]+)$/);
+  if (at) inspect(+at[1], +at[2]); else if (["forecast", "catalog", "scenario", "interior", "model"].includes(h) && h !== "forecast") setTab(h);
   window.seismosphere = window.feura = { S, globe, fc, inspect, setScenario, setTab, ask, lm, loadLiveModel, whatIf, getEngine: () => engine, setLmReady: (v) => { lmReady = v; } };   // handy in the console
 }
 
@@ -858,6 +861,14 @@ function liveAt(e) {
   }
   return best;
 }
+// The earthquake popup is part of SeismoSphere Live (docs/live/popup.js) and is loaded the first time it is needed.
+let popupReady = null;
+function openPopup(ev, size) {
+  globe.flyTo(ev.lon, ev.lat, Math.min(globe.view.dist, 2.1));
+  popupReady = popupReady || import("../../live/popup.js").then(() => window.SeismoLive);
+  popupReady.then((api) => api.open(ev, { liveBase: "../live/", size, onExplore: (lon, lat) => { if (S.tab === "scenario") setTab("forecast"); inspect(lon, lat); } }))
+    .catch(() => openLive(ev));                      // if the popup cannot load, fall back to the scenario view
+}
 function openLive(ev) {
   setTab("scenario");
   setScenario(ev.lon, ev.lat, { mag: ev.mag, depth: ev.depth, label: ev.place, ageDays: ev.age, time: new Date(ev.t).toISOString().slice(0, 16).replace("T", " ") + " UTC" });
@@ -871,6 +882,10 @@ async function loadLive() {
     S.feed = j.features.filter((f) => f.geometry && f.properties.mag != null).map((f) => ({ id: f.id, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2] || 10, mag: f.properties.mag, place: f.properties.place || "", t: f.properties.time, age: (now - f.properties.time) / 864e5 }))
       .sort((a, b) => b.t - a.t);
     S.live = S.feed.filter((e) => e.age <= 7);
+    // a newly reported large earthquake announces itself with a small, dismissible summary
+    const fresh = S.feed.filter((e) => !S.known.has(e.id));
+    if (S.known.size && !document.hidden) { const big = fresh.filter((e) => e.mag >= 6 && e.age < 0.25).sort((a, b) => b.mag - a.mag)[0]; if (big) openPopup(big, "mini"); }
+    fresh.forEach((e) => S.known.add(e.id));
     drawLive();
     st.classList.add("on"); st.querySelector("span").textContent = `Live: ${S.live.length} earthquakes M ≥ 4.5 in the past 7 days (USGS)`;
     const big = [...S.live].sort((a, b) => b.mag - a.mag).slice(0, 10);

@@ -1,0 +1,12 @@
+# SeismoSphere Live server functions.
+# They check callers themselves (scheduler secret or administrator sign-in), so the gateway's JWT check is off.
+[functions.ingest-usgs]
+verify_jwt = false
+[functions.ingest-emsc]
+verify_jwt = false
+[functions.ingest-tsunami]
+verify_jwt = false
+[functions.ingest-news]
+verify_jwt = false
+[functions.unsubscribe]
+verify_jwt = false

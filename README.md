@@ -16,6 +16,7 @@ Built for emergency planners, scientists and students.
 | **Catalog** | 92,000 earthquakes (M ≥ 5 since 1973, M ≥ 6.5 since 1900). Filter by magnitude, year and depth, hide aftershocks, play through time. |
 | **Scenario** | Place a hypothetical earthquake, or pick one from the live USGS feed. Shows estimated shaking intensity rings, affected cities and population, and an aftershock outlook. |
 | **Interior** | A pole-to-pole slice through the globe with selectable inner layers, earthquakes drawn at depth on the cut faces, 1,571 volcanoes with schematic magma source zones, and hotspot plumes. |
+| **Live** | Real-time monitoring and coverage (`docs/live/`, source in `live/`): filterable feed from USGS and EMSC, a page per significant earthquake with a sourced timeline, "what we know so far", official tsunami bulletins, population exposure, aftershocks, news matching and scientific data; follows and notifications; a popup on the 3D globe. See [LIVE_SETUP.md](LIVE_SETUP.md). |
 | **Model** | How the forecast is built, how it scored on held-out data, and its limits. |
 
 ## The model
