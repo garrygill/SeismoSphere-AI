@@ -601,6 +601,7 @@ def main():
                             area=xs, hit_model=hm, hit_ref=hr, auc_model=am, auc_ref=ar)
         log("TEST %-34s N=%5d  vs ref %+.3f +-%.3f  vs adaptive %+.3f +-%.3f  vs uniform %.2f (ref %.2f)"
             % (label, N, g_ref, ci_ref, g_ada, ci_ada, g_uni, r_uni))
+    np.save(os.path.join(WORK, "test_pdf_%s.npy" % FEATSET), p_model)
     obs = Y[TEST_T0]
     n_pred = float(pred.sum() * HORIZON); n_obs = float(obs.sum())
     log("number test: predicted %.0f observed %.0f" % (n_pred, n_obs))

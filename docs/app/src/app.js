@@ -1,8 +1,8 @@
-import { Globe } from "./globe.js?v=10";
-import { loadEngine } from "./engine.js?v=10";
-import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=10";
-import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=10";
-import { lineChart, barChart, esc } from "./charts.js?v=10";
+import { Globe } from "./globe.js?v=11";
+import { loadEngine } from "./engine.js?v=11";
+import { parseQuestion, sanitizeIntent, LanguageModel, LLM, EXPLAIN } from "./ask.js?v=11";
+import { Forecast, prob, dist, bearing, compass, mmi, mmiRadius, MMI, mmiClass, ruptureLength, aftershocks, ramp, RAMPS, cssRamp, D2R, capArea } from "./hazard.js?v=11";
+import { lineChart, barChart, esc } from "./charts.js?v=11";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -908,7 +908,7 @@ function buildModelTab() {
   const el = $("#tab-model");
   el.innerHTML = `
     <section><h2>What the model is</h2>
-      <p>A machine-learned map of how often earthquakes start in each half-degree cell of the Earth. It learns from <b>${c.n_total.toLocaleString()}</b> catalogued earthquakes (${Math.round(c.start)}–${Math.floor(c.end)}) and from mapped active faults, their slip rates, and the position and speed of plate boundaries.</p>
+      <p>A machine-learned map of how often earthquakes start in each half-degree cell of the Earth. It learns from <b>${c.n_total.toLocaleString()}</b> catalogued earthquakes (${Math.round(c.start)}–${Math.floor(c.end)}) and from mapped active faults, their slip rates, the position and speed of plate boundaries, and the shape of the plates sinking at subduction zones.</p>
       <p class="note">Gradient-boosted trees with a Poisson objective, averaged over ${m.seeds || 1} runs, predict the yearly number of shallow (≤ 70 km), independent M ≥ 5 earthquakes per cell from ${m.features.length} inputs. They are trained on ${m.train_cutoffs.length} past ten-year periods, and every design choice was made on the 2006–2016 decade before the test below was run once. Inputs for a forecast use only data from before the forecast starts. Larger magnitudes follow a tapered Gutenberg–Richter law with a local b-value.</p>
     </section>
     <section><h2>Run the model on your device</h2>
@@ -944,7 +944,7 @@ function buildModelTab() {
     </section>
     <section><h2>What the model relies on</h2>
       ${imp.map(([k, v]) => `<div class="bar"><span>${esc(FEATURE_NAMES[k] || k)}</span><div><i style="width:${Math.max(1, v / imax * 100)}%"></i></div><span>${v.toFixed(3)}</span></div>`).join("")}
-      <p class="note">Loss of information gain per test earthquake when one input is shuffled. Past seismicity dominates, and smaller earthquakes (M ≥ 4.5) turn out to be the most useful input. Fault distance adds a small, real improvement.</p>
+      <p class="note">Loss of information gain per test earthquake when one input is shuffled. Past seismicity dominates, and smaller earthquakes (M ≥ 4.5) turn out to be the most useful input. Fault distance adds a small, real improvement. The subduction inputs (shape of the sinking plate, years since the last great earthquake) added a small gain for M ≥ 5 on the test decade and none that could be confirmed for larger earthquakes.</p>
     </section>
     <section><h2>Limits you should know</h2>
       <p class="callout">It forecasts long-term average rates. It does not predict individual earthquakes, and no method can.</p>

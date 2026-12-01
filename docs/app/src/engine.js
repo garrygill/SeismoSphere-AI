@@ -1,7 +1,7 @@
 // The forecast model itself, running in the browser.
 // Loads the trained trees and the raw inputs they were fed, and recomputes the forecast
 // around any earthquake that is added (a live event or a what-if).
-import { RE, D2R } from "./hazard.js?v=10";
+import { RE, D2R } from "./hazard.js?v=11";
 
 async function gunzipIfNeeded(buf) {
   const b = new Uint8Array(buf);

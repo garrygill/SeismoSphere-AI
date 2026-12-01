@@ -21,15 +21,17 @@ Built for emergency planners, scientists and students.
 ## The model
 
 - **Target:** yearly number of shallow (≤ 70 km), declustered M ≥ 5 earthquakes in each 0.5° cell.
-- **Inputs (39):** smoothed past seismicity at several bandwidths for M ≥ 5 and M ≥ 4.5 plus an
+- **Inputs (46):** smoothed past seismicity at several bandwidths for M ≥ 5 and M ≥ 4.5 plus an
   adaptive-bandwidth map, activity in the last 5/10/20 years, M ≥ 6 and M ≥ 6.5 history, largest
   known nearby event, deep-event rate, typical depth and magnitude mix; distance to mapped active
   faults by slip type, fault length and slip-rate density; distance to plate boundaries by class
-  and plate-motion speed by class.
+  and plate-motion speed by class; the depth and dip of the subducting plate and the share of each
+  cell over its 10–50 km "locked zone" (USGS Slab1.0); and the years since the last M ≥ 7, 7.5 and 8
+  earthquake nearby.
 - **Learner:** Poisson gradient-boosted trees (scikit-learn `HistGradientBoostingRegressor`),
   three seeds averaged, trained on 12 past ten-year periods.
 - **Selection:** tree shape, iteration count and post-processing were chosen by training on
-  targets ending by 2006 and scoring 2006–2016 (validation gain +0.129). The test decade was
+  targets ending by 2006 and scoring 2006–2016 (validation gain +0.134). The test decade was
   used once, afterwards.
 - **Larger magnitudes:** tapered Gutenberg–Richter with a local b-value and a corner magnitude by tectonic setting.
 
@@ -38,7 +40,7 @@ Built for emergency planners, scientists and students.
 - **Short-term outlook.** The "Right now" map layer adds a generic aftershock model (Reasenberg &
   Jones 1989) around the past three years of M ≥ 5.5 earthquakes and the live USGS feed, for the
   next 1–90 days. The feed is re-read every five minutes.
-- **Live model.** `docs/app/data/engine.bin.gz` (8 MB, loaded on request) holds the 675 trained
+- **Live model.** `docs/app/data/engine.bin.gz` (8 MB, loaded on request) holds the 1,050 trained
   trees and the inputs they need. `docs/app/src/engine.js` evaluates them in JavaScript, adds new
   or hypothetical earthquakes to the inputs and recomputes the forecast within 1,000 km. Given the
   same inputs it reproduces the training code's output exactly on 3,000 test cells; stored inputs
@@ -56,12 +58,28 @@ reference that has no fault information. Gain is information gain per earthquake
 
 | Test set | Events | Gain vs reference |
 | --- | ---: | ---: |
-| M ≥ 5 mainshocks (training target) | 5,778 | +0.123 ± 0.013 |
-| M ≥ 5 all events | 14,582 | +0.102 ± 0.007 |
-| M ≥ 6 all events | 1,018 | +0.079 ± 0.026 |
-| M ≥ 7 all events | 99 | +0.055 ± 0.064 |
+| M ≥ 5 mainshocks (training target) | 5,778 | +0.127 ± 0.014 |
+| M ≥ 5 all events | 14,582 | +0.108 ± 0.007 |
+| M ≥ 6 all events | 1,018 | +0.077 ± 0.027 |
+| M ≥ 7 all events | 99 | +0.052 ± 0.064 |
 
-Predicted 5,838 mainshocks for the decade; 5,778 occurred. The first version of the model, with 19 inputs, scored +0.083 on the same test. The improvement over smoothed
+Predicted 5,849 mainshocks for the decade; 5,778 occurred.
+
+Model history on the same test decade (M ≥ 5 mainshocks / M ≥ 6 / M ≥ 7):
+
+| Version | Inputs | M ≥ 5 | M ≥ 6 | M ≥ 7 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 19 | +0.083 | +0.045 | +0.029 |
+| 2 | 39 | +0.123 | +0.079 | +0.055 |
+| 3 (subduction inputs) | 46 | +0.127 | +0.077 | +0.052 |
+
+Version 3 adds the subduction inputs, prompted by Periollat & Funning (2026), who show that
+geodetically locked patches of the Kamchatka megathrust matched the 2025 M8.8 rupture. Their GNSS
+locking model cannot be reproduced globally from open data, so slab geometry and time since the
+last great earthquake stand in for it. On the tuning decade these raised the gain by +0.004 for
+M ≥ 5, +0.012 for M ≥ 6 and +0.050 for M ≥ 7.5 (44 events). The test decade confirms the M ≥ 5
+gain (+0.004) but shows no change beyond noise for M ≥ 6 and M ≥ 7. The same test decade has now
+scored three model versions, so its figures are slightly optimistic. The improvement over smoothed
 seismicity is real but modest, and not statistically clear for M ≥ 7.
 
 **This is a long-term statistical forecast for research and teaching. It does not predict
@@ -90,9 +108,10 @@ Pages on a private repository needs a paid GitHub plan; otherwise make the repos
 ```sh
 pip install -r pipeline/requirements.txt
 python3 pipeline/fetch_catalog.py     # USGS ComCat, about 300k events
-# place gem_active_faults_harmonized.geojson and PB2002_steps.json in pipeline/raw/ (see sources)
+# place gem_active_faults_harmonized.geojson and PB2002_steps.json in pipeline/raw/, and the
+# Slab1.0 *_clip.grd and *_dipclip.grd grids in pipeline/raw/slab/ (see sources)
 python3 pipeline/prep_static.py       # basemap, faults, plate boundaries, cities
-python3 pipeline/build_model.py       # features, training, test, export (about 15 minutes)
+python3 pipeline/build_model.py       # features, training, test, export (about 20 minutes)
 ```
 
 `prep_static.py` also expects the `world-atlas` npm package and a city list dumped from
@@ -102,6 +121,7 @@ python3 pipeline/build_model.py       # features, training, test, export (about 
 
 - Earthquakes: [USGS ComCat](https://earthquake.usgs.gov/earthquakes/search/) (public domain)
 - Faults: [GEM Global Active Faults](https://github.com/GEMScienceTools/gem-global-active-faults), Styron & Pagani 2020 (CC BY-SA 4.0)
+- Subducting slabs: USGS Slab1.0 (Hayes, Wald & Johnson 2012), from earthquake.usgs.gov
 - Plate boundaries: Bird 2003, PB2002, via [fraxen/tectonicplates](https://github.com/fraxen/tectonicplates)
 - Basemap: Natural Earth via world-atlas. Cities: GeoNames (CC BY 4.0)
 - Intensity: Allen, Wald & Worden 2012. Aftershocks: Reasenberg & Jones 1989. Declustering: Gardner & Knopoff 1974. Corner magnitudes after Bird & Kagan 2004
