@@ -45,6 +45,10 @@ seismicity is real but modest, and not statistically clear for M ≥ 7.
 **This is a long-term statistical forecast for research and teaching. It does not predict
 individual earthquakes and does not replace official hazard models, ShakeMap or PAGER.**
 
+## Support
+
+The project is free. If it helped you, you can leave a tip at https://ko-fi.com/gurigill.
+
 ## Run it
 
 The site is static with no build step: the landing page is `docs/index.html` and the app is in `docs/app/`.

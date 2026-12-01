@@ -330,8 +330,8 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
         <p>SeismoSphere AI will stay free whether or not anyone pays. If it taught you something or saved you time, a <b>$5 tip</b> helps cover the hours it takes to refresh the catalog, retrain and re-test the model, and keep the site working on every kind of device.</p>
       </div>
       <div class="tip">
-        <a class="btn hot" id="tipbtn" href="#support" data-url="">Tip $5</a>
-        <small id="tipnote">One-time payment. A tip is a thank-you, not a tax-deductible donation, and it unlocks nothing: everyone gets the same tool.</small>
+        <a class="btn hot" id="tipbtn" href="https://ko-fi.com/gurigill" target="_blank" rel="noopener">Tip $5 on Ko-fi</a>
+        <small id="tipnote">Opens Ko-fi in a new tab. A tip is a thank-you, not a tax-deductible donation, and it unlocks nothing: everyone gets the same tool.</small>
       </div>
       <div class="prose" style="margin-top:28px">
         <p>Money is not the only way to help. Share the globe with a teacher, report a mistake, or improve the code on <a href="https://github.com/garrygill/SeismoSphere-AI" rel="noopener">GitHub</a>.</p>
@@ -352,12 +352,6 @@ footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
 </footer>
 
 <script>
-// Tip button: set data-url on #tipbtn to the payment link. Every "Tip $5" link on the page follows it.
-(function () {
-  var btn = document.getElementById("tipbtn"), url = btn.getAttribute("data-url");
-  if (url) { btn.href = url; btn.rel = "noopener"; }
-})();
-
 // The drum record: one trace per decade, a damped burst for every M>=6.5 earthquake since 1900.
 (function () {
   var svg = document.getElementById("drum"), NS = "http://www.w3.org/2000/svg", data = null;
